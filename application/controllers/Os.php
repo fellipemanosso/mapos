@@ -93,6 +93,181 @@ class Os extends MY_Controller
 
     public function adicionar()
     {
+        if (! $this->permission->checkPermission($this->session->userdata('permissao'), 'aOs')
+            || ! $this->permission->checkPermission($this->session->userdata('permissao'), 'eOs')) {
+            $this->session->set_flashdata('error', 'Você precisa poder adicionar e editar atendimentos para registrar um serviço.');
+            redirect(base_url());
+        }
+
+        return $this->atendimentoRapido();
+    }
+
+    /** Cadastro diário: responsável, serviço e primeiro recebimento numa só tela. */
+    private function atendimentoRapido()
+    {
+        $this->load->helper(['financeiro', 'recebimentos']);
+        $this->load->model(['dependentes_model', 'servicos_model', 'recebimentos_model']);
+        $servicos = $this->db->order_by('nome')->get('servicos')->result();
+        $erros = [];
+        $post = $this->input->method() === 'post' ? $this->input->post() : null;
+        $valores = [
+            'cliente' => is_array($post) ? trim((string) ($post['cliente'] ?? '')) : '',
+            'clientes_id' => is_array($post) ? trim((string) ($post['clientes_id'] ?? '')) : '',
+            'dependente_id' => is_array($post) ? trim((string) ($post['dependente_id'] ?? '')) : '',
+            'data' => is_array($post) ? trim((string) ($post['data'] ?? '')) : date('Y-m-d'),
+            'servico_id' => is_array($post) ? trim((string) ($post['servico_id'] ?? '')) : '',
+            'preco' => is_array($post) ? trim((string) ($post['preco'] ?? '')) : '',
+            'deslocamento' => is_array($post) ? trim((string) ($post['deslocamento'] ?? '')) : '',
+            'pagamento' => is_array($post) ? trim((string) ($post['pagamento'] ?? 'nao_recebido')) : 'nao_recebido',
+            'valor_recebido' => is_array($post) ? trim((string) ($post['valor_recebido'] ?? '')) : '',
+            'forma' => is_array($post) ? trim((string) ($post['forma'] ?? 'Pix')) : 'Pix',
+            'data_recebimento' => is_array($post) ? trim((string) ($post['data_recebimento'] ?? '')) : date('Y-m-d'),
+            'chave' => is_array($post) ? trim((string) ($post['chave'] ?? '')) : bin2hex(random_bytes(16)),
+        ];
+
+        if ($post !== null) {
+            $clienteId = ctype_digit($valores['clientes_id']) ? (int) $valores['clientes_id'] : 0;
+            $data = dataIsoParaYmd($valores['data']);
+            $servico = ctype_digit($valores['servico_id']) ? $this->servicos_model->getById((int) $valores['servico_id']) : null;
+            $preco = valorDecimal($valores['preco']);
+            $deslocamento = $valores['deslocamento'] === '' ? '0.00' : valorDecimal($valores['deslocamento']);
+            $idTecnico = (int) $this->session->userdata('id_admin');
+
+            if ($clienteId < 1 || ! $this->os_model->existe('clientes', 'idClientes', $clienteId)) {
+                $erros['cliente'] = 'Escolha a cliente ou responsável da lista.';
+            }
+            if ($data === null) {
+                $erros['data'] = 'Informe a data do atendimento.';
+            }
+            if (! $servico) {
+                $erros['servico_id'] = 'Escolha um serviço.';
+            }
+            if ($preco === null) {
+                $erros['preco'] = 'Informe o valor do serviço.';
+            }
+            if ($deslocamento === null || (float) $deslocamento < 0) {
+                $erros['deslocamento'] = 'Informe uma taxa de deslocamento igual ou maior que zero.';
+            }
+            if (! $this->os_model->existe('usuarios', 'idUsuarios', $idTecnico, true)) {
+                $erros['_geral'] = 'O usuário atual não pode ser definido como profissional responsável.';
+            }
+
+            $dependenteId = null;
+            if ($valores['dependente_id'] !== '') {
+                if (! ctype_digit($valores['dependente_id']) || ! $this->dependentes_model->doResponsavel((int) $valores['dependente_id'], $clienteId)) {
+                    $erros['dependente_id'] = 'Escolha quem recebe o atendimento.';
+                } else {
+                    $dependenteId = (int) $valores['dependente_id'];
+                }
+            }
+
+            $pagamento = $valores['pagamento'];
+            if (! in_array($pagamento, ['nao_recebido', 'sinal', 'integral'], true)) {
+                $erros['pagamento'] = 'Escolha como o pagamento foi recebido.';
+            }
+            $dadosRecebimento = null;
+            if ($pagamento !== 'nao_recebido') {
+                if (! $this->permite('eOs') || ! $this->permite('aLancamento') || ! $this->recebimentos_model->disponivel()) {
+                    $erros['_geral'] = 'Seu perfil não pode registrar pagamentos.';
+                } else {
+                    $valorRecebido = $valores['valor_recebido'];
+                    if ($pagamento === 'integral') {
+                        $valorRecebido = number_format((float) $preco + (float) $deslocamento, 2, ',', '');
+                    }
+                    [$dadosRecebimento, $errosPagamento] = recebimentoDoFormulario([
+                        'valor' => $valorRecebido,
+                        'data' => $valores['data_recebimento'],
+                        'forma' => $valores['forma'],
+                        'tipo' => $pagamento === 'sinal' ? 'sinal' : 'integral',
+                        'chave' => $valores['chave'],
+                        'observacoes' => '',
+                    ], date('Y-m-d'));
+                    $erros += array_diff_key($errosPagamento, ['valor' => true, 'data' => true]);
+                    if ($errosPagamento !== []) {
+                        if (isset($errosPagamento['valor'])) $erros['valor_recebido'] = $errosPagamento['valor'];
+                        if (isset($errosPagamento['data'])) $erros['data_recebimento'] = $errosPagamento['data'];
+                    }
+                }
+            }
+
+            $total = ($preco === null ? 0 : (float) $preco) + ($deslocamento === null ? 0 : (float) $deslocamento);
+            if ($pagamento === 'integral' && $total <= 0) {
+                $erros['preco'] = 'O total precisa ser maior que zero para registrar pagamento integral.';
+            }
+            if ($pagamento === 'sinal' && $dadosRecebimento !== null && $total > 0 && $dadosRecebimento['centavos'] >= financeiroCentavos((string) $total)) {
+                $erros['valor_recebido'] = 'O sinal precisa ser menor que o total. Se já recebeu tudo, escolha Integral.';
+            }
+
+            $servicoDeslocamento = null;
+            if ((float) $deslocamento > 0) {
+                $servicoDeslocamento = $this->db->where('nome', 'Deslocamento')->limit(1)->get('servicos')->row();
+                if (! $servicoDeslocamento) {
+                    $erros['deslocamento'] = 'Cadastre o serviço “Deslocamento” para incluir a taxa no atendimento.';
+                }
+            }
+
+            if ($erros === []) {
+                $dadosOs = [
+                    'clientes_id' => $clienteId,
+                    'usuarios_id' => $idTecnico,
+                    'status' => 'Aberto',
+                    'dataInicial' => $data,
+                    'dataFinal' => $data,
+                    'garantia' => '',
+                    'garantias_id' => null,
+                    'descricaoProduto' => $servico->nome,
+                    'defeito' => '',
+                    'observacoes' => '',
+                    'laudoTecnico' => '',
+                    'dependente_id' => $dependenteId,
+                ];
+                $this->db->trans_begin();
+                try {
+                    $idOs = $this->criarOs($dadosOs);
+                    if ($idOs === null) {
+                        throw new RuntimeException('Não foi possível criar o atendimento.');
+                    }
+                    $itens = [[$servico, (string) $preco]];
+                    if ((float) $deslocamento > 0) $itens[] = [$servicoDeslocamento, (string) $deslocamento];
+                    foreach ($itens as [$cadastro, $valor]) {
+                        [$linha, $errosItem] = osItemDoFormulario(['quantidade' => '1', 'preco' => $valor], 'servico', $cadastro);
+                        if ($errosItem !== [] || ! $this->os_model->add('servicos_os', $linha + ['os_id' => $idOs])) {
+                            throw new RuntimeException('Não foi possível adicionar o serviço ao atendimento.');
+                        }
+                    }
+                    $this->os_model->zerarDesconto($idOs);
+                    if ($dadosRecebimento !== null) {
+                        $this->recebimentos_model->receber($idOs, $dadosRecebimento, $idTecnico);
+                    }
+                    if (! $this->db->trans_status()) throw new RuntimeException('Não foi possível salvar o atendimento.');
+                    $this->db->trans_commit();
+                    $this->notificarOs($idOs, 'Atendimento - Criado');
+                    log_info('Adicionou um atendimento rápido. ID: ' . $idOs);
+                    $this->session->set_flashdata('success', 'Atendimento #' . $idOs . ' registrado.');
+                    return redirect('os/visualizar/' . $idOs);
+                } catch (Throwable $e) {
+                    $this->db->trans_rollback();
+                    log_message('error', 'Falha ao criar atendimento rápido: ' . $e->getMessage());
+                    $erros['_geral'] = 'Não foi possível salvar. Confira os dados e tente de novo.';
+                }
+            }
+        }
+
+        $dependenteCliente = ctype_digit($valores['clientes_id']) ? (int) $valores['clientes_id'] : 0;
+        $this->data += [
+            'servicos' => $servicos,
+            'dependentes' => $this->dependentes_model->doCliente($dependenteCliente),
+            'erros' => $erros,
+            'valores' => $valores,
+            'pode_cadastrar_cliente' => $this->permite('aCliente'),
+            'pode_receber' => $this->permite('eOs') && $this->permite('aLancamento') && $this->recebimentos_model->disponivel(),
+        ];
+        $this->data['view'] = 'os/atendimento_rapido';
+        return $this->layout();
+    }
+
+    public function cadastroCompleto()
+    {
         if (! $this->permission->checkPermission($this->session->userdata('permissao'), 'aOs')) {
             $this->session->set_flashdata('error', 'Você não tem permissão para adicionar O.S.');
             redirect(base_url());

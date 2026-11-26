@@ -1,6 +1,6 @@
 <?php
 
-const RECEBIMENTOS_FORMAS = ['Pix' => 'Pix', 'Dinheiro' => 'Dinheiro', 'Cartão de Crédito' => 'Cartão de crédito', 'Cartão de Débito' => 'Cartão de débito'];
+const RECEBIMENTOS_FORMAS = ['Pix' => 'Pix', 'Dinheiro' => 'Dinheiro', 'Cartão de Crédito' => 'Cartão de crédito', 'Cartão de Débito' => 'Cartão de débito', 'Link de pagamento' => 'Link de pagamento'];
 
 /** Validação monetária em centavos; não aceita zero, negativos ou casas excedentes. */
 function recebimentoDoFormulario(array $post, string $hoje): array
@@ -16,7 +16,7 @@ function recebimentoDoFormulario(array $post, string $hoje): array
         $erros['data'] = 'Informe a data do recebimento, até hoje.';
     }
     if (! isset(RECEBIMENTOS_FORMAS[$texto('forma')])) {
-        $erros['forma'] = 'Escolha Pix, dinheiro ou cartão.';
+        $erros['forma'] = 'Escolha uma forma de pagamento válida.';
     }
     if (! in_array($texto('tipo'), ['sinal', 'parcial', 'integral', 'quitacao'], true)) {
         $erros['tipo'] = 'Escolha o tipo de recebimento.';

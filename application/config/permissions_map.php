@@ -203,7 +203,8 @@ $config['permissions_map'] = [
         'enviar_email' => 'eOs',
         'downloadanexo' => 'vOs',
         'anexo' => 'vOs',
-        'adicionar' => 'aOs',
+        'adicionar' => ['todas' => ['aOs', 'eOs']],
+        'cadastroCompleto' => 'aOs',
         'editar' => 'eOs',
         // Itens, anexos, anotações, desconto e faturamento da tela da OS (JSON).
         'adicionarProduto' => 'eOs',

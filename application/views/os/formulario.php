@@ -149,6 +149,7 @@ $statusOpcoes = array_combine(array_keys(OS_STATUS_VARIANTES), array_keys(OS_STA
                     'required' => true,
                     'value' => $valores['dataInicial'] !== '' ? $valores['dataInicial'] : null,
                     'error' => $errosDeCampo['dataInicial'] ?? null,
+                    'help' => 'Informe a data real do atendimento. Datas passadas são aceitas.',
                     'attrs' => ['data-msg-vazio' => 'Informe a data inicial.'],
                 ]) ?>
                 <?= component('input', [
