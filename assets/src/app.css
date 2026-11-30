@@ -29,6 +29,60 @@
     background-color: var(--mapos-bg);
     color: var(--mapos-text);
   }
+
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+}
+
+@media (max-width: 39.999rem) {
+  dialog[data-module="componentes/modal"] {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: min(88dvh, 44rem);
+    margin: auto 0 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    border-left: 0 !important;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0 !important;
+    padding-bottom: env(safe-area-inset-bottom) !important;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  dialog[data-module="componentes/modal"]:not([role="alertdialog"]) > div {
+    padding-right: max(1.5rem, env(safe-area-inset-right));
+    padding-left: max(1.5rem, env(safe-area-inset-left));
+  }
+
+  dialog[data-module="componentes/modal"][role="alertdialog"] {
+    padding: 1.5rem max(1.5rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left)) !important;
+  }
+
+  dialog[data-module="componentes/modal"]::before {
+    content: "";
+    display: block;
+    width: 2.5rem;
+    height: 0.25rem;
+    margin: 0.5rem auto 0;
+    border-radius: var(--radius-full);
+    background: var(--color-border);
+  }
+}
+
+@media (pointer: coarse) {
+  .v5-conteudo :where(button, [role="button"], input:not([type="hidden"]), select, textarea) {
+    min-height: var(--spacing-touch-target);
+  }
+
+  .v5-conteudo :where(a, button, summary) {
+    -webkit-tap-highlight-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  }
+
+  .ui-lift:hover {
+    transform: none;
+  }
 }
 
 /*

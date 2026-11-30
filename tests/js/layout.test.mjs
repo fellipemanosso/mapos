@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { proximoEstado, CONSULTA_DESKTOP, ehAtalhoBusca, grupoDaSidebar } from '../../assets/js/modules/layout/shell.js';
+import { proximoEstado, CONSULTA_DESKTOP, ehAtalhoBusca, elementosFocaveis, grupoDaSidebar, marcarGavetaModal } from '../../assets/js/modules/layout/shell.js';
 import { aplicarModo, salvarModo, CHAVE_MODO } from '../../assets/js/lib/tema.js';
 
 test('no desktop o botão de menu recolhe e expande a sidebar', () => {
@@ -14,6 +14,34 @@ test('no desktop o botão de menu recolhe e expande a sidebar', () => {
 test('no celular o botão de menu abre e fecha a gaveta sem mexer na sidebar recolhida', () => {
     assert.deepEqual(proximoEstado({ desktop: false, recolhida: true, gavetaAberta: false }), { recolhida: true, gavetaAberta: true });
     assert.deepEqual(proximoEstado({ desktop: false, recolhida: false, gavetaAberta: true }), { recolhida: false, gavetaAberta: false });
+});
+
+test('a gaveta limita o foco aos controles navegáveis e visíveis', () => {
+    const visivel = { getAttribute: () => null };
+    const oculto = { getAttribute: (nome) => nome === 'aria-hidden' ? 'true' : null };
+    const gaveta = { querySelectorAll: () => [visivel, oculto] };
+
+    assert.deepEqual(elementosFocaveis(gaveta), [visivel]);
+    assert.deepEqual(elementosFocaveis(null), []);
+});
+
+test('a gaveta aberta isola semanticamente o conteúdo de fundo', () => {
+    const atributos = new Map();
+    const sidebar = {
+        setAttribute: (nome, valor) => atributos.set(nome, valor),
+        removeAttribute: (nome) => atributos.delete(nome),
+    };
+    const conteudo = { inert: false };
+
+    marcarGavetaModal(sidebar, conteudo, true);
+    assert.equal(atributos.get('role'), 'dialog');
+    assert.equal(atributos.get('aria-modal'), 'true');
+    assert.equal(conteudo.inert, true);
+
+    marcarGavetaModal(sidebar, conteudo, false);
+    assert.equal(atributos.has('role'), false);
+    assert.equal(atributos.has('aria-modal'), false);
+    assert.equal(conteudo.inert, false);
 });
 
 test('a consulta de desktop é o lg do layout.css', () => {

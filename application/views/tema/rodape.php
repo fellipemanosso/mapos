@@ -12,7 +12,7 @@
  */
 ?>
   <div class="v5-shell">
-    <footer class="px-4 py-6 text-center text-xs text-muted lg:px-6">
+    <footer class="v5-rodape px-4 py-6 text-center text-xs text-muted lg:px-6">
       <a href="https://github.com/RamonSilva20/mapos" target="_blank" rel="noopener" class="rounded-sm hover:text-text focus-visible:outline-2 focus-visible:outline-ring">
         <?= e(date('Y')) ?> &copy; Ramon Silva - Map-OS - Versão: <?= e($this->config->item('app_version')) ?>
       </a>
@@ -23,7 +23,7 @@
 <?php $this->load->view('tema/busca'); ?>
 
 <div class="v5-shell">
-  <div data-toast-region class="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2">
+  <div data-toast-region class="v5-toast-region pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2">
     <?php foreach ($layout['flash'] as $mensagem) { ?>
       <?= component('toast', ['variant' => $mensagem['variant'], 'title' => $mensagem['title'], 'duration' => $mensagem['duration'], 'message' => html_purificado($mensagem['message'])]) ?>
     <?php } ?>

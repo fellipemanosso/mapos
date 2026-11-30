@@ -246,6 +246,7 @@
   --spacing-sidebar: 15.75rem;
   --spacing-sidebar-recolhida: 4.75rem;
   --spacing-topbar: 4rem;
+  --spacing-touch-target: 2.75rem;
 }
 
 @layer base {

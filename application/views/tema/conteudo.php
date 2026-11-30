@@ -14,10 +14,11 @@
  * @var array $layout
  * @var string|null $view
  */
+$breadcrumbAtual = $layout['breadcrumb'] === [] ? 'Início' : (string) $layout['breadcrumb'][array_key_last($layout['breadcrumb'])]['label'];
 ?>
 <div class="v5-main">
   <div class="v5-shell">
-    <header class="sticky top-0 z-30 flex h-topbar items-center gap-2 border-b border-border bg-surface px-3 sm:gap-3 lg:px-6">
+    <header class="v5-topbar sticky top-0 z-30 flex h-topbar items-center gap-2 border-b border-border bg-surface px-3 sm:gap-3 lg:px-6">
       <?= component('button', [
           'label' => 'Menu',
           'icon' => 'menu',
@@ -28,13 +29,17 @@
 
       <?= component('button', ['label' => 'Buscar', 'icon' => 'search', 'icon_only' => true, 'variant' => 'ghost', 'class' => 'md:hidden', 'attrs' => ['data-busca-abrir' => true, 'aria-keyshortcuts' => 'Control+K Meta+K']]) ?>
 
+      <p class="min-w-0 flex-1 truncate text-sm font-semibold text-text md:hidden" aria-hidden="true">
+        <?= e($breadcrumbAtual) ?>
+      </p>
+
       <form action="<?= e(site_url('mapos/pesquisar')) ?>" method="get" role="search" class="relative hidden w-full max-w-md md:block">
         <?= component('input', ['name' => 'termo', 'id' => 'v5-pesquisa', 'label' => 'Pesquisar', 'hide_label' => true, 'type' => 'search', 'placeholder' => 'Buscar atendimento, cliente, produto…', 'class' => 'pr-16 pl-10', 'attrs' => ['aria-keyshortcuts' => 'Control+K Meta+K']]) ?>
         <?= icon('search', ['class' => 'pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted']) ?>
         <kbd class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded-xs border border-border px-1.5 font-sans text-xs leading-5 font-medium text-muted" aria-hidden="true">Ctrl K</kbd>
       </form>
 
-      <div class="ml-auto flex items-center gap-2 sm:gap-3">
+      <div class="flex items-center gap-2 md:ml-auto sm:gap-3">
         <div class="max-sm:hidden inline-flex rounded-md border border-border bg-surface-subtle p-0.5" role="group" aria-label="Modo de cor">
           <?php foreach (['claro' => ['Modo claro', 'sun'], 'escuro' => ['Modo escuro', 'moon'], 'sistema' => ['Seguir o sistema', 'monitor']] as $modo => [$rotulo, $icone]) { ?>
             <?= component('button', [
@@ -103,7 +108,7 @@
       </div>
     </header>
 
-    <div class="px-4 pt-4 lg:px-6">
+    <div class="v5-breadcrumb px-4 pt-4 lg:px-6">
       <?= component('breadcrumb', ['items' => $layout['breadcrumb']]) ?>
     </div>
   </div>
