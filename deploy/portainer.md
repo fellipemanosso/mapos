@@ -45,3 +45,20 @@ Após implantar, confira quatro serviços com uma réplica cada, saúde do app
 e do banco, HTTPS confiável, login, calendário e a mensagem de backup
 concluído. Atualizações de código exigem nova imagem; mantenha a tag anterior
 disponível para retorno e faça backup antes de alterações no esquema.
+
+## Deploy de código pela VM
+
+Na VM, mantenha uma cópia limpa do repositório na branch
+`customizacao/automacoes-producao`. Execute `bash deploy/deploy.sh` a partir
+dessa cópia. O script busca o commit mais recente da branch, constrói uma
+imagem local identificada pelo SHA do commit e atualiza os serviços
+`rafaela_app`, `rafaela_worker` e `rafaela_backup`. O banco, secrets e volumes
+não são alterados. Se a atualização de um serviço falhar, o script tenta
+restaurar nos três a imagem que estava ativa antes do deploy; essa tag anterior
+fica anotada em `/var/lib/mapos/deploy/rafaela-previous-image`.
+
+O Portainer continua mostrando os serviços e seus estados. Como a imagem na
+definição Compose salva no editor do Portainer é fixada por tag, após um deploy
+feito pelo script, atualize essa tag no editor antes de usar “Update the stack”;
+caso contrário, essa ação pode voltar os serviços à tag anterior. Não use a
+opção de remover volumes ao atualizar a stack.
