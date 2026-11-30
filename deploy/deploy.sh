@@ -30,11 +30,20 @@ echo "[1/5] Sincronizando origin/$BRANCH..."
 git fetch origin "$BRANCH"
 git reset --hard "origin/$BRANCH"
 
-COMMIT="$(git rev-parse --short=12 HEAD)"
+COMMIT="$(git log -1 --format=%h HEAD -- . \
+  ':(exclude)deploy/deploy.sh' \
+  ':(exclude)deploy/portainer.md' \
+  ':(exclude)deploy/portainer-swarm.yaml')"
+[[ -n "$COMMIT" ]] || die "Não consegui identificar o commit do código da aplicação."
 TAG="$IMAGE:$COMMIT"
 PREVIOUS_IMAGE="$(docker service inspect rafaela_app --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' 2>/dev/null)" \
   || die "Serviço rafaela_app não encontrado."
 [[ -n "$PREVIOUS_IMAGE" ]] || die "Não consegui identificar a imagem atual para rollback."
+
+if [[ "$PREVIOUS_IMAGE" == "$TAG" ]]; then
+  echo "A aplicação já está na imagem $TAG; nenhum serviço será reiniciado."
+  exit 0
+fi
 
 for SERVICE in "${SERVICES[@]}"; do
   docker service inspect "$SERVICE" >/dev/null 2>&1 \
