@@ -64,3 +64,45 @@ definição Compose salva no editor do Portainer é fixada por tag, após um dep
 feito pelo script, atualize essa tag no editor antes de usar “Update the stack”;
 caso contrário, essa ação pode voltar os serviços à tag anterior. Não use a
 opção de remover volumes ao atualizar a stack.
+
+## Bot do Telegram
+
+O bot de `integracoes/telegram-bot` roda em uma stack separada, `rafaela-bot`
+(`deploy/portainer-bot.yaml`), com um serviço de uma réplica. Ele só faz
+conexões de saída (Telegram, a API do Map-OS e o LLM), sem porta publicada e
+sem Traefik. Detalhes do bot e da segurança estão no `README.md` da pasta dele.
+
+### Antes de ligar o bot: a API da aplicação
+
+A API fica desabilitada por padrão. O secret `rafaela_mapos_env_v1` precisa de
+`API_ENABLED=true` e de uma `API_JWT_KEY` com 32 caracteres ou mais. Secrets do
+Swarm não mudam: crie `rafaela_mapos_env_v2` com o `.env` atualizado, troque o
+`name` do secret `app_env` em `portainer-swarm.yaml` e atualize a stack. Depois,
+no Map-OS, crie um usuário só para o bot, sem 2FA, com as permissões `vCliente`,
+`vServico`, `vOs`, `aOs`, `eOs`, `vLancamento` e `eLancamento`.
+
+### Primeira publicação
+
+1. Crie o arquivo `bot.env` fora do repositório, com as variáveis de
+   `integracoes/telegram-bot/.env.example` (valores com espaço ou `$` entre
+   aspas simples). `MAPOS_API_URL` usa HTTPS:
+   `https://app.rafaelacarvalho.enf.br/index.php/api/v1`.
+2. `docker secret create rafaela_bot_env_v1 bot.env` e apague o `bot.env`.
+3. `bash deploy/deploy-bot.sh` constrói a imagem `rafaela-telegram-bot:<commit>`
+   e, como o serviço ainda não existe, mostra a tag a usar.
+4. No Portainer, crie a stack `rafaela-bot` com `deploy/portainer-bot.yaml`,
+   trocando `REPLACE_TAG` pela tag impressa. Mantenha uma réplica.
+5. Confira `docker service logs rafaela-bot_bot`: o bot deve iniciar sem erro de
+   configuração. Teste com um cliente de teste antes de liberar o id da Rafaela
+   em `TELEGRAM_ALLOWED_USER_IDS`.
+
+### Atualizações do bot
+
+`bash deploy/deploy-bot.sh` faz o mesmo que `deploy/deploy.sh` para o serviço
+`rafaela-bot_bot`: sincroniza a branch, constrói a imagem pelo último commit de
+`integracoes/telegram-bot`, atualiza o serviço (parando o antigo antes de subir o
+novo) e volta para a imagem anterior se a atualização falhar. A tag anterior fica
+em `/var/lib/mapos/deploy/rafaela-bot-previous-image`. Como no deploy da
+aplicação, atualize a tag no editor do Portainer depois de um deploy pelo script.
+Mudar o `.env` do bot exige um novo secret (`rafaela_bot_env_v2`) e a troca do
+`name` em `portainer-bot.yaml`.

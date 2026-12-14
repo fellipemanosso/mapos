@@ -33,7 +33,10 @@ git reset --hard "origin/$BRANCH"
 COMMIT="$(git log -1 --format=%h HEAD -- . \
   ':(exclude)deploy/deploy.sh' \
   ':(exclude)deploy/portainer.md' \
-  ':(exclude)deploy/portainer-swarm.yaml')"
+  ':(exclude)deploy/portainer-swarm.yaml' \
+  ':(exclude)deploy/portainer-bot.yaml' \
+  ':(exclude)deploy/deploy-bot.sh' \
+  ':(exclude)integracoes')"
 [[ -n "$COMMIT" ]] || die "Não consegui identificar o commit do código da aplicação."
 TAG="$IMAGE:$COMMIT"
 PREVIOUS_IMAGE="$(docker service inspect rafaela_app --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' 2>/dev/null)" \

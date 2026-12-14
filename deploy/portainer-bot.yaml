@@ -1,0 +1,43 @@
+version: '3.8'
+
+# Bot de Telegram da Rafaela (integracoes/telegram-bot): stack separada da aplicação,
+# com o nome "rafaela-bot" (o serviço fica rafaela-bot_bot).
+# O bot só faz conexões de saída (Telegram, a API do Map-OS e o LLM): não publica porta
+# nem usa o Traefik. O .env fica no secret externo abaixo; nenhum valor sensível entra no stack.
+#
+# Mantenha SEMPRE 1 réplica: com duas, os dois consumiriam o mesmo getUpdates do Telegram
+# (erro 409) e uma confirmação poderia ser tratada em instâncias diferentes.
+services:
+  bot:
+    image: rafaela-telegram-bot:REPLACE_TAG
+    secrets:
+      - source: bot_env
+        target: /app/.env
+        uid: '1000'
+        gid: '1000'
+        mode: 0400
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.hostname == portainer]
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+        reservations:
+          memory: 32M
+      update_config:
+        order: stop-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 10s
+secrets:
+  bot_env:
+    external: true
+    name: rafaela_bot_env_v1
