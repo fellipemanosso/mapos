@@ -34,7 +34,11 @@ function mensagemDeErro(e) {
 
 export function createBot({ config, telegram, llm, mapos, log = silentLogger, now = Date.now, maxIterations = 6 }) {
   const timeZone = config.timeZone ?? 'America/Sao_Paulo';
-  const pending = createPendingStore({ now });
+  const pending = createPendingStore({
+    now,
+    file: config.pendingFile || undefined,
+    onError: (e) => log.warn('falha ao gravar/ler confirmações pendentes', { erro: describeError(e) }),
+  });
   const memory = createMemory({ now });
   const tools = createTools({ mapos, pending, now, timeZone });
   const actions = createActions({ mapos, now, timeZone });

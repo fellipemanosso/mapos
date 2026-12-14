@@ -75,5 +75,6 @@ export function loadConfig(env = process.env) {
     llmApiKey,
     llmModel: get('LLM_MODEL') || 'gpt-4.1-mini',
     timeZone,
+    pendingFile: get('BOT_PENDING_FILE'),
   };
 }
