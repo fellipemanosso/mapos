@@ -1,8 +1,14 @@
 <?php
 
-/** Dados privados: não carregar este modelo nos controllers de cliente, impressão ou API. */
+/**
+ * Dados privados: não carregar este modelo nos controllers de cliente ou impressão. Na API, só
+ * em InsumosPadraoController, que exige as mesmas permissões da tela de custos (inclui rFinanceiro).
+ */
 class Custos_model extends CI_Model
 {
+    /** Início da nota dos consumos gravados por aplicarPadroes(). */
+    private const NOTA_PADRAO = 'Padrão do serviço #';
+
     public ?object $estoque = null;
 
     public function custos(int $os): array
@@ -262,19 +268,38 @@ class Custos_model extends CI_Model
         });
     }
 
-    /** Aplicação explícita, uma vez por item de serviço; tudo ou nada em falta de estoque. */
-    public function aplicarPadroes(int $id, int $usuario): void
+    /**
+     * Aplicação explícita, uma vez por item de serviço; tudo ou nada em falta de estoque. Recusa
+     * insumo da composição que já tem consumo lançado pela tela de custos neste atendimento, para
+     * não baixar em dobro. Quantidade em milésimos e custo em centavos; situacao de cada item de
+     * serviço: baixado, ja_baixado ou sem_composicao.
+     *
+     * @return array{consumidos: list<array{insumo_id: int, insumo: string, unidade: string, quantidade: int, custo: int}>, servicos: list<array{item_id: int, servico_id: int, servico: string, situacao: string}>, custo: int}
+     */
+    public function aplicarPadroes(int $id, int $usuario): array
     {
-        $this->transacao(function () use ($id, $usuario) {
+        $consumidos = [];
+        $servicos = [];
+        $this->transacao(function () use ($id, $usuario, &$consumidos, &$servicos) {
             $this->atendimento($id);
+            $manuais = [];
+            foreach ($this->consumos($id) as $m) {
+                if (! $m->estornado_em && ! str_starts_with((string) $m->nota, self::NOTA_PADRAO)) {
+                    $manuais[(int) $m->insumo_id] = (string) $m->nome;
+                }
+            }
             $itens = $this->db->where('os_id', $id)->order_by('servicos_id')->get('servicos_os')->result();
             foreach ($itens as $item) {
+                $servico = $this->db->where('idServicos', $item->servicos_id)->get('servicos')->row();
+                $linha = ['item_id' => (int) $item->idServicos_os, 'servico_id' => (int) $item->servicos_id, 'servico' => (string) ($servico->nome ?? 'Serviço removido')];
                 if ($this->db->where('os_id', $id)->where('item_id', $item->idServicos_os)->get('atendimento_insumos_padrao')->row()) {
+                    $servicos[] = $linha + ['situacao' => 'ja_baixado'];
                     continue;
                 }
                 $this->db->query('SELECT idServicos FROM servicos WHERE idServicos = ?' . ($this->db->dbdriver === 'mysqli' ? ' FOR UPDATE' : ''), [$item->servicos_id]);
                 $padrao = $this->db->where('servico_id', $item->servicos_id)->order_by('insumo_id')->get('servico_insumos')->result();
                 if (! $padrao) {
+                    $servicos[] = $linha + ['situacao' => 'sem_composicao'];
                     continue;
                 }
                 foreach ($padrao as $p) {
@@ -282,21 +307,29 @@ class Custos_model extends CI_Model
                     if ($restante < 1 || $restante > 999999999) {
                         throw new DomainException('Quantidade padrão fora do limite. Confira a composição do serviço.');
                     }
-                    $this->db->query('SELECT id FROM insumos WHERE id = ?' . ($this->db->dbdriver === 'mysqli' ? ' FOR UPDATE' : ''), [$p->insumo_id]);
+                    if (isset($manuais[(int) $p->insumo_id])) {
+                        throw new DomainException('Já há consumo de ' . $manuais[(int) $p->insumo_id] . ' lançado pela tela de custos neste atendimento. Confira os materiais por lá para não baixar em dobro. Nenhum consumo padrão foi registrado.');
+                    }
+                    $insumo = $this->db->query('SELECT id, nome, unidade FROM insumos WHERE id = ?' . ($this->db->dbdriver === 'mysqli' ? ' FOR UPDATE' : ''), [$p->insumo_id])->row();
+                    $consumidos[(int) $p->insumo_id] ??= ['insumo_id' => (int) $p->insumo_id, 'insumo' => (string) ($insumo->nome ?? 'Insumo #' . $p->insumo_id),
+                        'unidade' => (string) ($insumo->unidade ?? ''), 'quantidade' => 0, 'custo' => 0];
                     $lotes = $this->db->where('insumo_id', $p->insumo_id)->where('saldo >', 0)
                         ->group_start()->where('validade', null)->or_where('validade >=', date('Y-m-d'))->group_end()
                         ->order_by('validade IS NULL', 'asc', false)->order_by('validade')->order_by('id')->get('insumo_lotes')->result();
                     foreach ($lotes as $lote) {
                         $qtd = min($restante, (int) round((float) $lote->saldo * 1000));
                         if ($qtd > 0) {
-                            $this->estoque()->movimentar(
+                            $movimento = $this->estoque()->movimentar(
                                 (int) $p->insumo_id,
                                 'consumo',
                                 $qtd,
-                                ['lote_id' => (string) $lote->id, 'os_id' => (string) $id, 'nota' => 'Padrão do serviço #' . $item->servicos_id . ' · item #' . $item->idServicos_os],
+                                ['lote_id' => (string) $lote->id, 'os_id' => (string) $id, 'nota' => self::NOTA_PADRAO . $item->servicos_id . ' · item #' . $item->idServicos_os],
                                 $usuario,
                                 bin2hex(random_bytes(16))
                             );
+                            $custo = $this->db->select('custo')->where('id', $movimento)->get('insumo_movimentos')->row();
+                            $consumidos[(int) $p->insumo_id]['quantidade'] += $qtd;
+                            $consumidos[(int) $p->insumo_id]['custo'] += (int) round((float) ($custo->custo ?? 0) * 100);
                             $restante -= $qtd;
                         }
                         if ($restante === 0) {
@@ -304,11 +337,33 @@ class Custos_model extends CI_Model
                         }
                     }
                     if ($restante > 0) {
-                        throw new DomainException('Estoque insuficiente para o insumo #' . $p->insumo_id . '. Nenhum consumo padrão foi registrado.');
+                        throw new DomainException('Estoque insuficiente para ' . ($insumo->nome ?? 'o insumo #' . $p->insumo_id) . '. Nenhum consumo padrão foi registrado.');
                     }
                 }
                 $this->db->insert('atendimento_insumos_padrao', ['os_id' => $id, 'item_id' => $item->idServicos_os, 'criado_em' => date('Y-m-d H:i:s')]);
+                $servicos[] = $linha + ['situacao' => 'baixado'];
             }
         });
+        $consumidos = array_values($consumidos);
+
+        return ['consumidos' => $consumidos, 'servicos' => $servicos, 'custo' => array_sum(array_column($consumidos, 'custo'))];
+    }
+
+    /**
+     * Prévia exata de aplicarPadroes(): executa a mesma aplicação numa transação externa e a
+     * desfaz, então nada fica gravado. Lança as mesmas DomainException (cancelado, falta de estoque).
+     *
+     * @return array{consumidos: list<array{insumo_id: int, insumo: string, unidade: string, quantidade: int, custo: int}>, servicos: list<array{item_id: int, servico_id: int, servico: string, situacao: string}>, custo: int}
+     */
+    public function simularPadroes(int $id, int $usuario): array
+    {
+        if (! $this->db->trans_begin()) {
+            throw new RuntimeException('Não foi possível abrir a transação da prévia.');
+        }
+        try {
+            return $this->aplicarPadroes($id, $usuario);
+        } finally {
+            $this->db->trans_rollback();
+        }
     }
 }
