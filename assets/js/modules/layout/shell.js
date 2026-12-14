@@ -37,6 +37,28 @@ export function grupoDaSidebar(alvo, sidebar) {
     return resumo && sidebar?.contains(resumo) ? resumo : null;
 }
 
+export function elementosFocaveis(conteiner) {
+    if (!conteiner?.querySelectorAll) {
+        return [];
+    }
+
+    return [...conteiner.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
+        .filter((elemento) => elemento.getAttribute?.('aria-hidden') !== 'true');
+}
+
+export function marcarGavetaModal(sidebar, conteudo, aberta) {
+    if (aberta) {
+        sidebar?.setAttribute('role', 'dialog');
+        sidebar?.setAttribute('aria-modal', 'true');
+        if (conteudo) conteudo.inert = true;
+        return;
+    }
+
+    sidebar?.removeAttribute('role');
+    sidebar?.removeAttribute('aria-modal');
+    if (conteudo) conteudo.inert = false;
+}
+
 function gravar(chave, valor) {
     try {
         if (valor === null) {
@@ -137,9 +159,11 @@ export default function iniciar(corpo) {
         const estavaAberta = html.dataset.gaveta === 'aberta';
         if (novo.gavetaAberta) {
             html.dataset.gaveta = 'aberta';
+            marcarGavetaModal(sidebar, main, true);
             sidebar?.querySelector('a, button, summary')?.focus();
         } else {
             delete html.dataset.gaveta;
+            marcarGavetaModal(sidebar, main, false);
             if (estavaAberta) {
                 (origem ?? botoesMenu[0])?.focus();
             }
@@ -167,6 +191,11 @@ export default function iniciar(corpo) {
         }
 
         if (alvo.closest?.('[data-gaveta-fechar]')) {
+            aplicar({ ...estado(), gavetaAberta: false });
+            return;
+        }
+
+        if (!estado().desktop && estado().gavetaAberta && alvo.closest?.('[data-sidebar] a[href]')) {
             aplicar({ ...estado(), gavetaAberta: false });
             return;
         }
@@ -238,6 +267,27 @@ export default function iniciar(corpo) {
     });
 
     corpo.addEventListener('keydown', (evento) => {
+        if (evento.key === 'Tab' && !estado().desktop && estado().gavetaAberta) {
+            const focaveis = elementosFocaveis(sidebar);
+            const primeiro = focaveis[0];
+            const ultimo = focaveis.at(-1);
+
+            if (focaveis.length === 0) {
+                evento.preventDefault();
+                return;
+            }
+            if (evento.shiftKey && document.activeElement === primeiro) {
+                evento.preventDefault();
+                ultimo.focus();
+                return;
+            }
+            if (!evento.shiftKey && document.activeElement === ultimo) {
+                evento.preventDefault();
+                primeiro.focus();
+                return;
+            }
+        }
+
         if (ehAtalhoBusca(evento)) {
             evento.preventDefault();
             abrirBusca();

@@ -469,6 +469,13 @@ Map-OS doesn't use traditional photography — it uses **illustrated stickers an
 - Pill tags and badges in nav and feature surfaces stay above 32×32px even at small mobile breakpoints; they enlarge if necessary rather than shrink.
 - Form fields and buttons stay at the 44px minimum height on mobile.
 
+### Mobile Operational Shell
+- The admin panel enables `viewport-fit=cover` and every fixed or edge-aligned surface respects the device safe-area insets: topbar at the top, content and drawer on the sides, and footer, toasts and modal actions at the bottom.
+- On phones, the sticky topbar shows the current breadcrumb label between the menu/search controls and the screen action. The complete breadcrumb remains directly below it, so the compact label adds context without replacing navigation.
+- The sidebar remains the single source of navigation and becomes a modal drawer below 1024px. While open it traps keyboard focus, closes after choosing a destination, restores focus to its trigger, locks page scrolling and leaves a 48px edge of the underlying screen visible.
+- Modal and confirmation dialogs become bottom sheets below 640px, with full available width, bounded height, internal scrolling and safe-area padding. Their content, roles, focus behavior and actions stay identical to desktop.
+- `--spacing-touch-target` is 44px and applies to interactive shell controls and form controls whenever the primary pointer is coarse. Hover-only lift is disabled for coarse pointers; visible focus remains unchanged.
+
 ### Collapsing Strategy
 - **Hero display headline** drops from 88px → 60px → 48px across the breakpoint stair; the lime keyword chip preserves padding and corner radius at every step.
 - **Pricing tiers** stair-step from 4-up → 2-up → 1-up. The featured dark tier always remains visually distinguished — it never loses its inversion at any breakpoint.
