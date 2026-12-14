@@ -43,6 +43,7 @@ Crie um usuário **só para o bot** (e-mail e senha fortes, **sem 2FA**: o login
 |-----------|----------|
 | `vCliente` | buscar clientes |
 | `vServico` | buscar serviços do catálogo |
+| `aCliente` | cadastrar cliente novo (`criar_cliente` e `cliente_novo` em `criar_os`) |
 | `vOs`, `aOs`, `eOs` | listar/criar a OS, adicionar serviços, consultar a agenda (`vOs`) e ver/registrar recebimentos |
 | `vLancamento`, `eLancamento` | listar lançamentos e dar baixa |
 | `aLancamento` | registrar recebimentos de atendimentos (`POST /os/{id}/recebimentos` exige `eOs` + `aLancamento`) |

@@ -7,12 +7,40 @@ const INCERTO = 'Não recebi resposta do Map-OS; não sei se foi registrado. Con
 
 /** Executa ações confirmadas. Cada escrita é tentada UMA vez; nunca há retry silencioso. */
 export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_Paulo' }) {
-  async function criarOs(p) {
-    const hoje = isoToBR(todayISO(now(), timeZone));
+  /** Cadastra o cliente novo. Retorna { id } ou { text } (mensagem final, nada mais deve rodar). */
+  async function cadastrarCliente(c) {
+    try {
+      const r = await mapos.criarCliente(c);
+      const id = r.idClientes ?? r.id;
+      if (!id) return { text: '⚠️ O Map-OS respondeu sem o número do cliente. Confira no sistema antes de repetir.' };
+      return { id };
+    } catch (e) {
+      if (e instanceof ApiError && (e.kind === 'network' || e.status >= 500)) return { text: `⚠️ Ao cadastrar o cliente: ${INCERTO}` };
+      const motivo = e instanceof ApiError ? e.message : 'erro inesperado';
+      return { text: `❌ Não consegui cadastrar o cliente: ${motivo}\nNada foi registrado.` };
+    }
+  }
+
+  async function criarCliente(p) {
+    const r = await cadastrarCliente(p.cliente);
+    if (r.text) return r;
+    return { text: `✅ Cliente ${p.cliente.nomeCliente} cadastrado (#${r.id}).` };
+  }
+
+  async function criarOs(p, actionId) {
+    const hoje = p.dataAtendimento ? isoToBR(p.dataAtendimento) : isoToBR(todayISO(now(), timeZone));
+    const avisoCliente = [];
+    let clienteId = p.clienteId;
+    if (p.clienteNovo) {
+      const r = await cadastrarCliente(p.clienteNovo);
+      if (r.text) return r;
+      clienteId = r.id;
+      avisoCliente.push(`Cliente ${p.clienteNome} cadastrado (#${clienteId}).`);
+    }
     let os;
     try {
       const body = {
-        clientes_id: p.clienteId,
+        clientes_id: clienteId,
         usuarios_id: await mapos.getTecnicoId(),
         dataInicial: hoje,
         dataFinal: hoje,
@@ -23,9 +51,10 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
       if (p.observacoes) body.observacoes = p.observacoes;
       os = await mapos.criarOs(body);
     } catch (e) {
-      if (e instanceof ApiError && e.kind === 'network') return { text: `⚠️ Ao criar a OS: ${INCERTO}` };
+      const cadastrado = avisoCliente.length ? `\n${avisoCliente[0]} Ajuste ou crie a OS pelo Map-OS.` : '';
+      if (e instanceof ApiError && e.kind === 'network') return { text: `⚠️ Ao criar a OS: ${INCERTO}${cadastrado}` };
       const motivo = e instanceof ApiError ? e.message : 'erro inesperado';
-      return { text: `❌ Não consegui criar a OS: ${motivo}\nNada foi registrado.` };
+      return { text: `❌ Não consegui criar a OS: ${motivo}\n${avisoCliente.length ? avisoCliente[0] : 'Nada foi registrado.'}` };
     }
 
     const idOs = os.idOs ?? os.id;
@@ -51,13 +80,34 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
     const totalOk = ok.reduce((t, i) => t + i.quantidade * i.precoCents, 0);
 
     if (falhas.length === 0) {
-      return { text: `✅ OS #${idOs} criada para ${p.clienteNome}. Total: ${formatCents(totalOk)}.` };
+      const linhas = [...avisoCliente, `✅ OS #${idOs} criada para ${p.clienteNome}. Total: ${formatCents(totalOk)}.`];
+      let recebido = 0;
+      for (const [i, rec] of (p.recebimentos ?? []).entries()) {
+        const rotuloRec = `${formatCents(rec.valorCents)} (${rec.forma}, ${isoToBR(rec.dataPagamento)})`;
+        try {
+          await mapos.registrarRecebimento(idOs, {
+            valor: centsToApi(rec.valorCents),
+            forma: rec.forma,
+            data: rec.dataPagamento,
+            chave: chaveIdempotencia(`${actionId}:${i}`),
+          });
+          recebido += rec.valorCents;
+          linhas.push(`✅ Recebimento registrado: ${rotuloRec}.`);
+        } catch (e) {
+          const motivo = e instanceof ApiError ? (e.kind === 'network' || e.status >= 500 ? INCERTO : e.message) : 'erro inesperado';
+          linhas.push(`⚠️ Recebimento ${rotuloRec} NÃO confirmado: ${motivo}`);
+          linhas.push(`Os recebimentos seguintes não foram tentados. Registre em OS #${idOs} pelo Map-OS.`);
+          break;
+        }
+      }
+      if (p.recebimentos?.length) linhas.push(`Saldo restante: ${formatCents(totalOk - recebido)}.`);
+      return { text: linhas.join('\n') };
     }
-    const linhas = [`⚠️ OS #${idOs} criada para ${p.clienteNome}, mas nem todos os serviços foram adicionados.`];
+    const linhas = [...avisoCliente, `⚠️ OS #${idOs} criada para ${p.clienteNome}, mas nem todos os serviços foram adicionados.`];
     if (ok.length) linhas.push('Adicionados:', ...ok.map((i) => `- ${descItem(i)}`));
     linhas.push('Falharam:', ...falhas.map((f) => `- ${descItem(f.item)}: ${f.motivo}`));
     linhas.push(`Total dos serviços adicionados: ${formatCents(totalOk)}.`);
-    linhas.push('Não tentei de novo. Ajuste a OS #' + idOs + ' pelo Map-OS.');
+    linhas.push('Não tentei de novo' + (p.recebimentos?.length ? ' e não registrei os recebimentos' : '') + '. Ajuste a OS #' + idOs + ' pelo Map-OS.');
     return { text: linhas.join('\n') };
   }
 
@@ -125,7 +175,8 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
   return {
     async run(action) {
       if (action.kind === 'registrar_recebimento') return registrarRecebimento(action.payload, action.id);
-      if (action.kind === 'criar_os') return criarOs(action.payload);
+      if (action.kind === 'criar_os') return criarOs(action.payload, action.id);
+      if (action.kind === 'criar_cliente') return criarCliente(action.payload);
       if (action.kind === 'baixar_lancamento') return baixar(action.payload);
       throw new Error(`tipo de ação desconhecido: ${action.kind}`);
     },

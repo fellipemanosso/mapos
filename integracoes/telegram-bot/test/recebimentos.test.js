@@ -412,6 +412,7 @@ test('lista de ferramentas expõe as novas leituras e escrita, mantendo as antig
     'listar_agenda',
     'listar_atendimentos',
     'ver_recebimentos',
+    'criar_cliente',
     'criar_os',
     'registrar_recebimento',
     'baixar_lancamento',
