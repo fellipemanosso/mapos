@@ -1,5 +1,6 @@
 import { createActions } from './actions.js';
 import { createAgent } from './agent.js';
+import { MAX_DURACAO_S, createVoiceHandler } from './audio.js';
 import { LlmError } from './llm.js';
 import { describeError, silentLogger } from './log.js';
 import { ApiError } from './mapos.js';
@@ -10,9 +11,13 @@ import { createTools } from './tools.js';
 const AJUDA = `Olá! Escreva em texto livre o que aconteceu, por exemplo:
 "atendi o João, troquei a tela, R$ 300 no Pix"
 "quando atendi a Fulana?" · "tem atendimento essa semana?" · "a Fulana pagou R$ 180 no Pix"
+Pode mandar áudio também (até ${MAX_DURACAO_S / 60} minutos); fotos e comprovantes eu não leio.
 Eu busco os registros no Map-OS e peço sua confirmação antes de gravar qualquer coisa.
 /novo — começa um atendimento novo e eu pergunto o que faltar, uma coisa por vez.
 /limpar — esquece a conversa atual.`;
+
+const AVISO_SO_TEXTO = 'Só entendo texto e áudio. Não leio fotos nem comprovantes: digite os valores de pagamento, por favor.';
+const MAX_GRUPOS_AVISADOS = 50;
 
 const AVISOS_CALLBACK = {
   not_found: 'Confirmação não encontrada.',
@@ -32,7 +37,7 @@ function mensagemDeErro(e) {
   return 'Tive um problema ao processar sua mensagem. Tente novamente em instantes.';
 }
 
-export function createBot({ config, telegram, llm, mapos, log = silentLogger, now = Date.now, maxIterations = 6 }) {
+export function createBot({ config, telegram, llm, mapos, transcriber, log = silentLogger, now = Date.now, maxIterations = 6 }) {
   const timeZone = config.timeZone ?? 'America/Sao_Paulo';
   const pending = createPendingStore({
     now,
@@ -43,6 +48,9 @@ export function createBot({ config, telegram, llm, mapos, log = silentLogger, no
   const tools = createTools({ mapos, pending, now, timeZone });
   const actions = createActions({ mapos, now, timeZone });
   const agent = createAgent({ llm, tools, memory, log, now, timeZone, maxIterations });
+  const transcrever = transcriber ? createVoiceHandler({ telegram, transcriber, log }) : null;
+  // Álbum de fotos chega como várias mensagens com o mesmo media_group_id: avisa uma vez só.
+  const gruposAvisados = new Set();
 
   const queues = new Map();
 
@@ -69,12 +77,27 @@ export function createBot({ config, telegram, llm, mapos, log = silentLogger, no
   async function handleMessage(msg) {
     const chatId = msg.chat.id;
     const userId = msg.from.id;
-    const texto = typeof msg.text === 'string' ? msg.text.trim() : '';
+    let texto = typeof msg.text === 'string' ? msg.text.trim() : '';
+
+    // Voz/áudio vira texto e segue exatamente o caminho de uma mensagem digitada.
+    if (!texto && transcrever && (msg.voice || msg.audio)) {
+      const r = await transcrever(msg);
+      if (!r.ok) {
+        await safe('aviso de áudio', () => telegram.sendMessage(chatId, r.resposta));
+        return;
+      }
+      await safe('eco da transcrição', () => telegram.sendMessage(chatId, `Entendi: “${r.texto}”`));
+      texto = r.texto;
+    }
 
     if (!texto) {
-      await safe('resposta de tipo não suportado', () =>
-        telegram.sendMessage(chatId, 'Por enquanto só entendo mensagens de texto.'),
-      );
+      const grupo = msg.media_group_id;
+      if (grupo !== undefined) {
+        if (gruposAvisados.has(grupo)) return;
+        gruposAvisados.add(grupo);
+        if (gruposAvisados.size > MAX_GRUPOS_AVISADOS) gruposAvisados.delete(gruposAvisados.values().next().value);
+      }
+      await safe('resposta de tipo não suportado', () => telegram.sendMessage(chatId, AVISO_SO_TEXTO));
       return;
     }
     if (/^\/start(@\w+)?$/i.test(texto) || /^\/ajuda(@\w+)?$/i.test(texto)) {

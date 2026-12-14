@@ -83,6 +83,7 @@ export function loadConfig(env = process.env) {
     llmBaseUrl: semBarraFinal(get('LLM_BASE_URL') || 'https://api.openai.com/v1'),
     llmApiKey,
     llmModel: get('LLM_MODEL') || 'gpt-4.1-mini',
+    transcribeModel: get('OPENAI_TRANSCRIBE_MODEL') || 'gpt-4o-mini-transcribe',
     timeZone,
     pendingFile: get('BOT_PENDING_FILE'),
     notifyUserIds,
