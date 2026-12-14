@@ -16,6 +16,10 @@ services:
         uid: '1000'
         gid: '1000'
         mode: 0400
+    environment:
+      BOT_PENDING_FILE: /app/data/pendentes.json
+    volumes:
+      - bot_data:/app/data
     logging:
       driver: json-file
       options:
@@ -37,6 +41,8 @@ services:
       restart_policy:
         condition: any
         delay: 10s
+volumes:
+  bot_data:
 secrets:
   bot_env:
     external: true
