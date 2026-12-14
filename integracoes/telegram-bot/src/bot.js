@@ -134,6 +134,7 @@ export function createBot({ config, telegram, llm, mapos, log = silentLogger, no
 
     const r = pending.take(id, { chatId, userId });
     if (r.status !== 'ok') {
+      log.info('confirmação não aplicada', { chatId, userId, motivo: r.status });
       await responder(AVISOS_CALLBACK[r.status]);
       if (r.status === 'expired') await fecharBotoes('⌛ Expirada.');
       return;
@@ -142,6 +143,7 @@ export function createBot({ config, telegram, llm, mapos, log = silentLogger, no
     const historico = () => memory.get(chatId);
 
     if (verbo === 'no') {
+      log.info('ação cancelada', { chatId, userId, tipo: r.action.kind });
       await responder('Cancelado.');
       await fecharBotoes('❌ Cancelado.');
       historico().push({ role: 'user', content: '[Aviso do sistema] A usuária cancelou a ação pendente. Nada foi gravado.' });
@@ -152,6 +154,7 @@ export function createBot({ config, telegram, llm, mapos, log = silentLogger, no
     let resultado;
     try {
       resultado = await actions.run(r.action);
+      log.info('ação confirmada executada', { chatId, userId, tipo: r.action.kind });
     } catch (e) {
       log.error('erro ao executar ação confirmada', { chatId, userId, tipo: r.action.kind, erro: describeError(e) });
       resultado = { text: '⚠️ Erro inesperado ao executar. Confira no Map-OS antes de repetir.' };
