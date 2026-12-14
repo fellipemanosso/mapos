@@ -68,6 +68,8 @@ final class ApiOsSegurancaTest extends MaposTestCase
 
             public $form_validation;
 
+            public $Api_model;
+
             public array $entrada = [];
 
             public array $configs = ['control_editos' => '0', 'control_estoque' => '0'];
@@ -82,6 +84,12 @@ final class ApiOsSegurancaTest extends MaposTestCase
                     public function __call($nome, $args)
                     {
                         return null;
+                    }
+                };
+                $this->Api_model = new class() {
+                    public function lastRow($tabela, $chave)
+                    {
+                        return (object) [$chave => 1];
                     }
                 };
                 $this->form_validation = new class() {
@@ -206,6 +214,17 @@ final class ApiOsSegurancaTest extends MaposTestCase
         // Com a configuração que libera a edição de OS fechada, o fluxo segue.
         $this->controller->configs['control_editos'] = '1';
         $this->assertSame(200, $this->chamar('produtos_put', [3, 3], ['preco' => '90', 'quantidade' => '1'])['code']);
+    }
+
+    public function testAnotacaoVaiEmOsConfirmadaPorRecebimentosMasNaoEmCancelada(): void
+    {
+        $this->db->query('ALTER TABLE os ADD COLUMN financeiro_confirmado INTEGER DEFAULT 0');
+        $this->db->query("INSERT INTO os (clientes_id, usuarios_id, status, faturado, financeiro_confirmado) VALUES (1, 1, 'Aberto', 1, 1), (1, 1, 'Cancelado', 1, 1)");
+
+        $this->assertSame(201, $this->chamar('anotacoes_post', [4], ['anotacao' => 'Cliente pediu retorno'])['code']);
+        $this->assertSame(1, $this->contar('anotacoes_os', ['os_id' => 4]));
+        $this->assertSame(403, $this->chamar('anotacoes_post', [5], ['anotacao' => 'x'])['code']);
+        $this->assertSame(0, $this->contar('anotacoes_os', ['os_id' => 5]));
     }
 
     public function testOsInexistenteDa404(): void
