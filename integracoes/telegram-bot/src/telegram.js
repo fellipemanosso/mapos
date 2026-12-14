@@ -75,5 +75,34 @@ export function createTelegramClient({ token, fetch: fetchFn = globalThis.fetch,
         text,
         ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       }),
+
+    getFile: (fileId) => call('getFile', { file_id: fileId }),
+
+    /** Baixa um arquivo de getFile; recusa (sem ler tudo) o que passar de `maxBytes`. */
+    async downloadFile(filePath, { maxBytes = Infinity, timeoutMs = 30_000 } = {}) {
+      let res;
+      try {
+        res = await fetchFn(`${baseUrl}/file/bot${token}/${filePath}`, { signal: AbortSignal.timeout(timeoutMs) });
+      } catch (e) {
+        throw new TelegramError('falha de rede no Telegram (download)', { cause: e });
+      }
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw new TelegramError(`HTTP ${res.status} (download)`, { status: res.status });
+      }
+      if (Number(res.headers.get('content-length')) > maxBytes) {
+        await res.body?.cancel();
+        throw new TelegramError('arquivo maior que o limite (download)');
+      }
+      const partes = [];
+      let total = 0;
+      for await (const parte of res.body ?? []) {
+        total += parte.byteLength;
+        // Sair do for-await cancela o restante do download.
+        if (total > maxBytes) throw new TelegramError('arquivo maior que o limite (download)');
+        partes.push(parte);
+      }
+      return Buffer.concat(partes, total);
+    },
   };
 }

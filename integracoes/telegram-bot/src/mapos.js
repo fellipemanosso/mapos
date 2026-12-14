@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { monitorMudo } from './alertas.js';
 import { silentLogger } from './log.js';
 import { sleep as sleepPadrao } from './util.js';
 
@@ -50,6 +51,7 @@ export function createMapOsClient({
   sleep = (ms) => sleepPadrao(ms),
   log = silentLogger,
   timeoutMs = 20_000,
+  monitor = monitorMudo,
 }) {
   let access = null;
   let refresh = null;
@@ -86,12 +88,22 @@ export function createMapOsClient({
   }
 
   // 429: espera Retry-After (máx. 30 s) e tenta uma única vez de novo.
+  // Saúde para os alertas: rede, 5xx e 429 persistente são falhas; qualquer outra resposta mostra que o
+  // Map-OS está de pé. Login e refresh são avaliados em `login` (recusa de credencial é fatal).
   async function send(method, path, opts) {
-    let res = await rawFetch(method, path, opts);
-    if (res.status === 429) {
-      await sleep(retryAfterMs(res.headers));
+    let res;
+    try {
       res = await rawFetch(method, path, opts);
+      if (res.status === 429) {
+        await sleep(retryAfterMs(res.headers));
+        res = await rawFetch(method, path, opts);
+      }
+    } catch (e) {
+      monitor.falha('falha de rede');
+      throw e;
     }
+    if (res.status >= 500 || res.status === 429) monitor.falha(`HTTP ${res.status}`);
+    else if (path !== '/login' && path !== '/refresh') monitor.ok();
     return res;
   }
 
@@ -104,11 +116,13 @@ export function createMapOsClient({
     const res = await send('POST', '/login', { body: { email, password } });
     const result = res.data?.result;
     if (res.status < 200 || res.status >= 300 || !result?.access_token) {
+      if (res.status < 500 && res.status !== 429) monitor.falha(`login recusado (HTTP ${res.status})`, { fatal: true });
       throw new ApiError(res.data?.message || `Falha no login do Map-OS (HTTP ${res.status}).`, {
         status: res.status,
         kind: 'auth',
       });
     }
+    monitor.ok();
     guardarSessao(result);
     userId = userIdFromLogin(result) ?? userId;
   }

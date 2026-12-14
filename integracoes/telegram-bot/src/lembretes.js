@@ -75,7 +75,7 @@ export function createReminders({ config, telegram, mapos, memory, log = silentL
         await telegram.sendMessage(id, texto);
         algum = true;
         // a resposta dela vem sem contexto: o modelo precisa saber de qual atendimento se trata
-        memory.get(id).push({ role: 'user', content: `[Aviso do sistema] Mensagem enviada automaticamente à usuária:\n${texto}` });
+        memory.append(id, { role: 'user', content: `[Aviso do sistema] Mensagem enviada automaticamente à usuária:\n${texto}` });
       } catch (e) {
         log.warn('falha ao enviar lembrete', { userId: id, erro: describeError(e) });
       }

@@ -49,7 +49,7 @@ test('allowlist: callback de usuário não autorizado é ignorado, mesmo com id 
 test('mensagem que não é texto recebe aviso fixo, sem LLM', async () => {
   const s = setup();
   await s.bot.handleUpdate({ update_id: 1, message: { message_id: 1, from: { id: RAFAELA }, chat: { id: RAFAELA }, photo: [{}] } });
-  assert.match(s.telegram.sent[0].text, /só entendo mensagens de texto/);
+  assert.match(s.telegram.sent[0].text, /Só entendo texto e áudio/);
   assert.equal(s.llm.calls.length, 0);
 });
 

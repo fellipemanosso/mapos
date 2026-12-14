@@ -1,4 +1,5 @@
 import { addDays, diaSemana, diffDays, isoToBR, todayISO } from './dates.js';
+import { ApiError } from './mapos.js';
 import { centsToApi, formatCents, toCents } from './money.js';
 import { formatarHistorico, lerPagamento, lerRecebimentos } from './recebimentos.js';
 import {
@@ -25,6 +26,7 @@ const MAX_DIAS_AGENDA = 366;
 const MAX_AGENDA_EXIBIDA = 50;
 const MAX_ATENDIMENTOS_EXIBIDOS = 15;
 const ATENDIMENTOS_POR_PAGINA = 30;
+const OS_POR_PAGINA_DUPLICADOS = 50;
 
 const CAMPOS_CLIENTE = {
   documento: { type: 'string', description: 'CPF ou CNPJ, só se informado' },
@@ -103,6 +105,7 @@ export const toolDefinitions = [
     descricao: { type: 'string', description: 'Descrição curta do atendimento/equipamento' },
     defeito: { type: 'string' },
     observacoes: { type: 'string' },
+    confirmar_duplicado: { type: 'boolean', description: 'Só true depois que a usuária disse que é OUTRO atendimento, quando a ferramenta avisou que o cliente já tem OS nesse dia. Nunca por conta própria.' },
     servicos: {
       type: 'array',
       description: 'Serviços realizados',
@@ -340,6 +343,29 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     return cliente;
   }
 
+  /**
+   * OS não canceladas do cliente com data inicial no dia do atendimento. Busca só com `from`: o `to`
+   * da API filtra a data FINAL, e uma OS do Map-OS pode terminar depois do dia em que começou.
+   */
+  async function osDoClienteNoDia(clienteId, nomeCliente, dataISO) {
+    const brutos = await mapos.listarAtendimentos({ search: nomeCliente, from: isoToBR(dataISO), perPage: OS_POR_PAGINA_DUPLICADOS });
+    const vistos = new Set();
+    return brutos.filter((o) => {
+      if (!o || vistos.has(String(o.idOs))) return false;
+      vistos.add(String(o.idOs));
+      return (
+        String(o.clientes_id ?? o.idClientes) === String(clienteId) &&
+        String(o.dataInicial ?? '').slice(0, 10) === dataISO &&
+        semAcento(o.status ?? '') !== 'cancelado'
+      );
+    });
+  }
+
+  function descreverOs(o) {
+    const total = toCents(Number(o.totalServicos) || 0) + toCents(Number(o.totalProdutos) || 0);
+    return `OS #${o.idOs} (${isoToBR(String(o.dataInicial).slice(0, 10))}, ${o.status || 'sem status'}, total ${formatCents(total)})`;
+  }
+
   function linhasCliente(c) {
     const linhas = [`Cliente NOVO (será cadastrado): ${c.nomeCliente}`];
     if (c.documento) linhas.push(`Documento: ${c.documento}`);
@@ -446,9 +472,32 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
       );
     }
 
+    // Mensagem repetida (ou reenviada porque o bot demorou) não pode virar duas OS com dois recebimentos.
+    const avisos = [];
+    if (!novo) {
+      const dia = dataAtendimento || hoje();
+      let mesmas = null;
+      try {
+        mesmas = await osDoClienteNoDia(clienteId, cliente.nomeCliente ?? '', dia);
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        avisos.push('⚠️ Não consegui verificar se já existe OS deste cliente nesse dia.');
+      }
+      if (mesmas?.length) {
+        const lista = mesmas.map(descreverOs).join('; ');
+        if (args.confirmar_duplicado !== true) {
+          throw new ValidationError(
+            `${clienteNome} já tem atendimento registrado em ${isoToBR(dia)}: ${lista}. Nada foi criado. Pergunte à usuária se é o mesmo atendimento; só se ela disser que é OUTRO atendimento, chame criar_os de novo com confirmar_duplicado: true.`,
+          );
+        }
+        avisos.push(`⚠️ Atenção: este cliente já tem outra OS nesse dia: ${lista}.`);
+      }
+    }
+
     const linhas = [
       'Confirma registrar este atendimento (OS)?',
       '',
+      ...(avisos.length ? [...avisos, ''] : []),
       ...(menor
         ? [
             ...(novo ? linhasCliente(clienteNovo).map((l, i) => (i === 0 ? `Mãe/responsável NOVA (será cadastrada): ${clienteNovo.nomeCliente}` : l)) : [`Mãe/responsável: ${clienteNome} (#${clienteId})`]),

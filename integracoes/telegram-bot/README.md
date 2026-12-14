@@ -70,7 +70,11 @@ cp .env.example .env   # preencha os valores
 | `MAPOS_EMAIL`, `MAPOS_PASSWORD` | usuário dedicado do bot |
 | `MAPOS_TECNICO_ID` | opcional; padrão: id do usuário logado na API |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | padrão `https://api.openai.com/v1` e `gpt-4.1-mini` |
+| `OPENAI_TRANSCRIBE_MODEL` | opcional; modelo de transcrição dos áudios (padrão `gpt-4o-mini-transcribe`), chamado em `LLM_BASE_URL/audio/transcriptions` com a mesma `LLM_API_KEY` |
 | `BOT_TIMEZONE` | opcional; padrão `America/Sao_Paulo` |
+| `BOT_PENDING_FILE` | opcional; arquivo das confirmações pendentes (sobrevivem a um reinício) |
+| `BOT_HISTORY_FILE` | opcional; histórico das conversas em disco (ver [Histórico das conversas](#histórico-das-conversas)); padrão: `historico.json` na pasta de `BOT_PENDING_FILE` |
+| `BOT_ADMIN_USER_IDS` | opcional; ids (que também estão em `TELEGRAM_ALLOWED_USER_IDS`) que recebem os [alertas de falha](#alertas-de-falha) |
 
 O arquivo `.env` **nunca** deve ser versionado (já está no `.gitignore` desta pasta).
 
@@ -129,7 +133,27 @@ docker run -d --restart=always --env-file .env mapos-telegram-bot
 - **Lançamentos ligados a atendimento**: o bot **não** dá baixa direta nesses lançamentos (`baixar_lancamento`); pagamentos de atendimentos entram por `registrar_recebimento`, com confirmação, releitura da OS antes do envio e chave de idempotência.
 - Use sempre **HTTPS** (o bot recusa `http://` fora de localhost), um usuário de API com o mínimo de permissões, e mantenha `.env` com permissão restrita (`chmod 600`).
 - Dados lidos do Map-OS (nomes, descrições) são entregues ao LLM como dados; a confirmação por botão é a barreira contra instruções maliciosas embutidas neles. Confira sempre o resumo antes de confirmar.
-- Só mensagens de texto são aceitas. Comandos: `/start` (ajuda) e `/limpar` (zera a conversa).
+- Só mensagens de texto e de voz são aceitas. Comandos: `/start` (ajuda), `/novo` (atendimento guiado, começa do zero) e `/limpar` (zera a conversa, inclusive a cópia em disco).
+
+## Áudio e fotos
+
+- **Voz/áudio**: o bot baixa o arquivo pelo Telegram (`getFile`), transcreve em `LLM_BASE_URL/audio/transcriptions` (modelo `OPENAI_TRANSCRIBE_MODEL`), responde primeiro com `Entendi: “…”` para ela conferir o que foi entendido e segue como se o texto tivesse sido digitado (mesma allowlist, mesma fila por conversa, mesmas confirmações). Limites, conferidos **antes** do download: até 3 minutos e 10 MB. Se a transcrição falhar, o bot pede para digitar. O log guarda só duração, bytes, tempo e ok/erro, nunca o texto. O provedor em `LLM_BASE_URL` precisa oferecer o endpoint de transcrição (a OpenAI oferece).
+- **Fotos, documentos, figurinhas e outros**: não são lidos (sem visão). O bot responde uma vez (um álbum gera um aviso só) que entende só texto e áudio e que valores de pagamento devem ser digitados.
+
+## Histórico das conversas
+
+O bot lembra as últimas 12 mensagens de cada chat; conversa parada há mais de 6 horas é esquecida. Com `BOT_HISTORY_FILE` (ou, sem ele, `historico.json` ao lado de `BOT_PENDING_FILE`), esse histórico é gravado em disco a cada resposta e relido ao iniciar: um reinício no meio de um `/novo` não perde o que ela já respondeu. `/limpar` e `/novo` apagam também a cópia gravada. Arquivo ilegível é ignorado com um aviso no log e o bot começa sem histórico.
+
+**O arquivo contém dados de clientes** (nomes, valores, resultados das consultas ao Map-OS). Ele é gravado com permissão `0600`; deixe-o só no volume do bot, fora de backups públicos, e apague-o ao desativar o bot.
+
+## Alertas de falha
+
+Com `BOT_ADMIN_USER_IDS`, o bot manda **um** aviso a esses ids quando não está conseguindo funcionar e outro quando volta:
+
+- **Assistente de IA (LLM)**: chave recusada (401/403), cota esgotada ou modelo inexistente avisam na hora; outras falhas (rede, 5xx, limite de requisições) depois de 3 seguidas.
+- **Map-OS**: login recusado avisa na hora; falha de rede, 5xx ou 429 persistente depois de 3 seguidas. Se o Map-OS estiver fora do ar ou recusar o login ao iniciar, o bot sobe mesmo assim e tenta de novo a cada minuto (a cada 15 minutos se a senha foi recusada).
+
+O aviso traz só o tipo e um motivo curto (ex.: `HTTP 503`), nunca dados de clientes, e sai no máximo uma vez por tipo a cada hora. Se o próprio Telegram falhar (ex.: token revogado), não há como avisar por ele: a falha vai só para o log (`ALERTA`). Sem `BOT_ADMIN_USER_IDS`, os alertas aparecem apenas no log.
 
 ## Avisos automáticos
 
