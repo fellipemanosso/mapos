@@ -1,3 +1,4 @@
+import { createPendingStore } from '../src/pending.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ConfigError, loadConfig } from '../src/config.js';
@@ -5,7 +6,6 @@ import { createAgent } from '../src/agent.js';
 import { createLogger } from '../src/log.js';
 import { createMemory } from '../src/memory.js';
 import { formatBRL, formatCents } from '../src/money.js';
-import { createPendingStore } from '../src/pending.js';
 import { runPolling } from '../src/poller.js';
 import { dividirTexto } from '../src/telegram.js';
 import { LlmError } from '../src/llm.js';
@@ -200,4 +200,54 @@ test('poller: avança o offset, faz backoff em erro e para no abort', async () =
   assert.deepEqual(esperas, [1000, 2000]);
   assert.deepEqual(offsets, [undefined, undefined, undefined, 12]);
   assert.deepEqual(vistos, [10, 11]);
+});
+
+// ---------- confirmações pendentes em disco ----------
+
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('pending em disco: ação criada antes do reinício ainda pode ser confirmada, uma única vez', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pend-'));
+  try {
+    const file = join(dir, 'p.json');
+    const antes = createPendingStore({ file });
+    const id = antes.create({ chatId: 1, userId: 2, kind: 'criar_os', payload: { a: 1 } });
+
+    const depois = createPendingStore({ file }); // "reinício"
+    assert.equal(depois.take(id, { chatId: 9, userId: 2 }).status, 'foreign');
+    const r = depois.take(id, { chatId: 1, userId: 2 });
+    assert.equal(r.status, 'ok');
+    assert.deepEqual(r.action.payload, { a: 1 });
+
+    const terceiro = createPendingStore({ file }); // reinício após o uso: não repete
+    assert.equal(terceiro.take(id, { chatId: 1, userId: 2 }).status, 'used');
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('pending em disco: ação expirada continua expirada e entradas antigas são descartadas; arquivo corrompido não derruba', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pend-'));
+  try {
+    const file = join(dir, 'p.json');
+    let t = 1_000_000;
+    const a = createPendingStore({ file, now: () => t, ttlMs: 1000 });
+    const id = a.create({ chatId: 1, userId: 2, kind: 'x', payload: {} });
+    t += 1500;
+    assert.equal(createPendingStore({ file, now: () => t, ttlMs: 1000 }).take(id, { chatId: 1, userId: 2 }).status, 'expired');
+    t += 5000;
+    const limpa = createPendingStore({ file, now: () => t, ttlMs: 1000 });
+    limpa.create({ chatId: 1, userId: 2, kind: 'y', payload: {} });
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).length, 1, 'a antiga saiu do arquivo');
+
+    const erros = [];
+    writeFileSync(file, '{lixo');
+    assert.equal(createPendingStore({ file, onError: (e) => erros.push(e) }).take('nada', { chatId: 1, userId: 2 }).status, 'not_found');
+    assert.equal(erros.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
