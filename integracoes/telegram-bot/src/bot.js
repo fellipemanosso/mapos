@@ -1,0 +1,184 @@
+import { createActions } from './actions.js';
+import { createAgent } from './agent.js';
+import { LlmError } from './llm.js';
+import { describeError, silentLogger } from './log.js';
+import { ApiError } from './mapos.js';
+import { createMemory } from './memory.js';
+import { createPendingStore } from './pending.js';
+import { createTools } from './tools.js';
+
+const AJUDA = `Olá! Escreva em texto livre o que aconteceu, por exemplo:
+"atendi o João, troquei a tela, R$ 300 no Pix"
+Eu busco os registros no Map-OS e peço sua confirmação antes de gravar qualquer coisa.
+/limpar — esquece a conversa atual.`;
+
+const AVISOS_CALLBACK = {
+  not_found: 'Confirmação não encontrada.',
+  foreign: 'Esta confirmação não é sua.',
+  used: 'Esta ação já foi processada.',
+  expired: 'Esta confirmação expirou. Peça de novo.',
+};
+
+function mensagemDeErro(e) {
+  if (e instanceof LlmError) return 'Não consegui falar com o assistente de IA agora. Tente novamente em instantes.';
+  if (e instanceof ApiError) {
+    if (e.kind === 'http' && e.status >= 400 && e.status < 500 && e.status !== 429 && e.message) {
+      return `O Map-OS recusou a consulta: ${e.message}`;
+    }
+    return 'Não consegui falar com o Map-OS agora. Tente novamente em instantes.';
+  }
+  return 'Tive um problema ao processar sua mensagem. Tente novamente em instantes.';
+}
+
+export function createBot({ config, telegram, llm, mapos, log = silentLogger, now = Date.now, maxIterations = 6 }) {
+  const timeZone = config.timeZone ?? 'America/Sao_Paulo';
+  const pending = createPendingStore({ now });
+  const memory = createMemory({ now });
+  const tools = createTools({ mapos, pending, now, timeZone });
+  const actions = createActions({ mapos, now, timeZone });
+  const agent = createAgent({ llm, tools, memory, log, now, timeZone, maxIterations });
+
+  const queues = new Map();
+
+  // Processa um chat por vez (evita corrida na memória e em cliques repetidos).
+  function enqueue(chatId, tarefa) {
+    const anterior = queues.get(chatId) ?? Promise.resolve();
+    const proxima = anterior.then(tarefa);
+    queues.set(chatId, proxima);
+    proxima.then(() => {
+      if (queues.get(chatId) === proxima) queues.delete(chatId);
+    });
+    return proxima;
+  }
+
+  async function safe(rotulo, fn) {
+    try {
+      return await fn();
+    } catch (e) {
+      log.warn(`${rotulo} falhou`, { erro: describeError(e) });
+      return undefined;
+    }
+  }
+
+  async function handleMessage(msg) {
+    const chatId = msg.chat.id;
+    const userId = msg.from.id;
+    const texto = typeof msg.text === 'string' ? msg.text.trim() : '';
+
+    if (!texto) {
+      await safe('resposta de tipo não suportado', () =>
+        telegram.sendMessage(chatId, 'Por enquanto só entendo mensagens de texto.'),
+      );
+      return;
+    }
+    if (/^\/start(@\w+)?$/i.test(texto) || /^\/ajuda(@\w+)?$/i.test(texto)) {
+      await safe('envio da ajuda', () => telegram.sendMessage(chatId, AJUDA));
+      return;
+    }
+    if (/^\/limpar(@\w+)?$/i.test(texto)) {
+      memory.reset(chatId);
+      await safe('envio de limpeza', () => telegram.sendMessage(chatId, 'Conversa reiniciada.'));
+      return;
+    }
+
+    let resultado;
+    try {
+      resultado = await agent.runTurn({ chatId, userId, text: texto });
+    } catch (e) {
+      log.error('erro ao processar mensagem', { chatId, userId, erro: describeError(e) });
+      await safe('envio de erro', () => telegram.sendMessage(chatId, mensagemDeErro(e)));
+      return;
+    }
+
+    // Com confirmação pendente, só o texto montado pelo código é mostrado (nunca a fala do modelo).
+    if (resultado.confirmations.length === 0) {
+      await safe('envio da resposta', () => telegram.sendMessage(chatId, resultado.text));
+      return;
+    }
+    for (const c of resultado.confirmations) {
+      await safe('envio da confirmação', () =>
+        telegram.sendMessage(chatId, c.text, {
+          replyMarkup: {
+            inline_keyboard: [
+              [
+                { text: '✅ Confirmar', callback_data: `ok:${c.actionId}` },
+                { text: '❌ Cancelar', callback_data: `no:${c.actionId}` },
+              ],
+            ],
+          },
+        }),
+      );
+    }
+  }
+
+  async function handleCallback(cq) {
+    const userId = cq.from.id;
+    const chatId = cq.message?.chat?.id;
+    const messageId = cq.message?.message_id;
+    const original = cq.message?.text ?? '';
+    const responder = (texto) => safe('answerCallbackQuery', () => telegram.answerCallbackQuery(cq.id, texto));
+    const fecharBotoes = (sufixo) =>
+      messageId === undefined
+        ? undefined
+        : safe('editMessageText', () =>
+            telegram.editMessageText(chatId, messageId, `${original}\n\n${sufixo}`, { replyMarkup: { inline_keyboard: [] } }),
+          );
+
+    const [verbo, ...resto] = String(cq.data ?? '').split(':');
+    const id = resto.join(':');
+    if (chatId === undefined || !['ok', 'no'].includes(verbo) || !id) {
+      await responder('Ação inválida.');
+      return;
+    }
+
+    const r = pending.take(id, { chatId, userId });
+    if (r.status !== 'ok') {
+      await responder(AVISOS_CALLBACK[r.status]);
+      if (r.status === 'expired') await fecharBotoes('⌛ Expirada.');
+      return;
+    }
+
+    const historico = () => memory.get(chatId);
+
+    if (verbo === 'no') {
+      await responder('Cancelado.');
+      await fecharBotoes('❌ Cancelado.');
+      historico().push({ role: 'user', content: '[Aviso do sistema] A usuária cancelou a ação pendente. Nada foi gravado.' });
+      return;
+    }
+
+    await responder('Executando…');
+    let resultado;
+    try {
+      resultado = await actions.run(r.action);
+    } catch (e) {
+      log.error('erro ao executar ação confirmada', { chatId, userId, tipo: r.action.kind, erro: describeError(e) });
+      resultado = { text: '⚠️ Erro inesperado ao executar. Confira no Map-OS antes de repetir.' };
+    }
+    await fecharBotoes('Confirmado.');
+    await safe('envio do resultado', () => telegram.sendMessage(chatId, resultado.text));
+    historico().push({ role: 'user', content: `[Aviso do sistema] Resultado da ação confirmada: ${resultado.text}` });
+  }
+
+  return {
+    /** Trata um update do Telegram. Nunca rejeita. */
+    handleUpdate(update) {
+      const msg = update.message;
+      const cq = update.callback_query;
+      const from = msg?.from ?? cq?.from;
+      const chatId = msg?.chat?.id ?? cq?.message?.chat?.id ?? from?.id;
+      if (!from || chatId === undefined) return Promise.resolve();
+
+      if (!config.allowedUserIds.has(from.id)) {
+        log.warn('update ignorado: usuário fora da allowlist', { userId: from.id });
+        return Promise.resolve();
+      }
+
+      const tarefa = msg ? () => handleMessage(msg) : cq ? () => handleCallback(cq) : null;
+      if (!tarefa) return Promise.resolve();
+      return enqueue(chatId, () =>
+        tarefa().catch((e) => log.error('erro inesperado no update', { chatId, userId: from.id, erro: describeError(e) })),
+      );
+    },
+  };
+}
