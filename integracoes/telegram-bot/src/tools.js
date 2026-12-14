@@ -10,6 +10,7 @@ import {
   normalizarFormaRecebimento,
   parseDataISO,
   parseDataPagamento,
+  parseHorario,
   parseId,
   parsePreco,
   parseQuantidade,
@@ -82,6 +83,7 @@ export const toolDefinitions = [
       required: ['nome'],
     },
     data_atendimento: { type: 'string', description: 'YYYY-MM-DD do atendimento; omita para hoje' },
+    horario: { type: 'string', description: 'HH:MM do atendimento, se a mensagem trouxe (ex.: "às 09:00"). Com horário, o atendimento também é reservado na agenda (exige ao menos um serviço).' },
     recebimentos: {
       type: 'array',
       description: 'Pagamentos já recebidos desse atendimento (sinal, saldo...). A soma não pode passar do total.',
@@ -119,6 +121,12 @@ export const toolDefinitions = [
     os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
     texto: { type: 'string', description: 'Texto da anotação, curto e fiel ao que a usuária disse' },
   }, ['os_id', 'texto']),
+  fn('agendar_atendimento', 'Propõe reservar na agenda o horário de um atendimento (OS) já registrado. A duração vem dos serviços da OS. NÃO executa: pede confirmação ao usuário.', {
+    os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
+    data: { type: 'string', description: 'YYYY-MM-DD' },
+    horario: { type: 'string', description: 'HH:MM' },
+    duracao_min: { type: 'integer', description: 'Duração em minutos, só se a usuária informou' },
+  }, ['os_id', 'data', 'horario']),
   fn('atualizar_status', 'Propõe mudar o status de um atendimento (OS). Não cancela nem fatura. NÃO executa: pede confirmação ao usuário.', {
     os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
     status: { type: 'string', enum: STATUS_OS },
@@ -352,6 +360,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     const clienteId = temId ? parseId(args.cliente_id, 'cliente_id') : null;
     const clienteNovo = novo ? await lerClienteNovo(args.cliente_novo) : null;
     const dataAtendimento = parseDataISO(args.data_atendimento, 'data_atendimento');
+    const horario = parseHorario(args.horario, 'horario');
     if (typeof args.menor !== 'boolean') {
       throw new ValidationError('Informe "menor": true se quem é atendido é menor de idade (bebê, criança) ou false se for adulto. Se não ficou claro, pergunte à usuária.');
     }
@@ -400,6 +409,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
         precoCents,
       });
     }
+    if (horario && itens.length === 0) throw new ValidationError('Para reservar o horário na agenda o atendimento precisa de ao menos um serviço. Pergunte qual serviço.');
     const totalCents = itens.reduce((t, i) => t + i.quantidade * i.precoCents, 0);
     const clienteNome = cliente.nomeCliente || `Cliente #${clienteId}`;
 
@@ -443,7 +453,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
         : novo
           ? linhasCliente(clienteNovo)
           : [`Cliente: ${clienteNome} (#${clienteId})`]),
-      ...(dataAtendimento ? [`Data do atendimento: ${isoToBR(dataAtendimento)}`] : []),
+      ...(dataAtendimento || horario ? [`Data do atendimento: ${isoToBR(dataAtendimento || hoje())}${horario ? ` às ${horario} (reservado na agenda)` : ''}`] : []),
       `Descrição: ${descricao}`,
     ];
     if (defeito) linhas.push(`Defeito: ${defeito}`);
@@ -463,7 +473,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     return criar(
       ctx,
       'criar_os',
-      { clienteId, clienteNovo, clienteNome, dependenteId, dependenteNovo, dataAtendimento, descricao, defeito, observacoes, itens, totalCents, recebimentos },
+      { clienteId, clienteNovo, clienteNome, dependenteId, dependenteNovo, dataAtendimento, horario, descricao, defeito, observacoes, itens, totalCents, recebimentos },
       linhas,
     );
   }
@@ -542,6 +552,33 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
       `Cliente: ${cliente || '—'}`,
       `Atendimento: OS #${osId}`,
       `Anotação: ${texto}`,
+    ]);
+  }
+
+  async function prepararAgendamento(args, ctx) {
+    const osId = parseId(args.os_id, 'os_id');
+    const data = parseDataISO(args.data, 'data');
+    if (!data) throw new ValidationError('data é obrigatória (YYYY-MM-DD).');
+    const horario = parseHorario(args.horario, 'horario');
+    if (!horario) throw new ValidationError('horario é obrigatório (HH:MM).');
+    let duracaoMin = null;
+    if (args.duracao_min !== undefined && args.duracao_min !== null && args.duracao_min !== '') {
+      duracaoMin = Number(args.duracao_min);
+      if (!Number.isInteger(duracaoMin) || duracaoMin < 1 || duracaoMin > 1440) throw new ValidationError('duracao_min deve ser de 1 a 1440 minutos.');
+    }
+    const bruto = await mapos.getRecebimentos(osId);
+    if (!bruto) throw new ValidationError(`Não encontrei o atendimento #${osId}.`);
+    const r = lerRecebimentos(bruto);
+    const status = r?.statusOs || String(bruto.status_os ?? '');
+    if (status === 'Cancelado') throw new ValidationError(`O atendimento #${osId} está cancelado e não pode ser agendado.`);
+    const cliente = r?.cliente || bruto.cliente || '';
+    return criar(ctx, 'agendar_atendimento', { osId, data, horario, duracaoMin, cliente }, [
+      'Confirma reservar este horário na agenda?',
+      '',
+      `Cliente: ${cliente || '—'}`,
+      `Atendimento: OS #${osId}`,
+      `Data: ${isoToBR(data)} (${diaSemana(data)}) às ${horario}`,
+      `Duração: ${duracaoMin ? `${duracaoMin} min` : 'a dos serviços da OS'}`,
     ]);
   }
 
@@ -635,6 +672,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     criar_cliente: prepararCriarCliente,
     atualizar_status: prepararStatus,
     adicionar_anotacao: prepararAnotacao,
+    agendar_atendimento: prepararAgendamento,
     baixar_lancamento: prepararBaixa,
   };
 

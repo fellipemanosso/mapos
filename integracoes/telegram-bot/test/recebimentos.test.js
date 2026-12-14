@@ -415,6 +415,7 @@ test('lista de ferramentas expõe as novas leituras e escrita, mantendo as antig
     'criar_cliente',
     'criar_os',
     'adicionar_anotacao',
+    'agendar_atendimento',
     'atualizar_status',
     'registrar_recebimento',
     'baixar_lancamento',

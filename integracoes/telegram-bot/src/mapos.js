@@ -233,6 +233,11 @@ export function createMapOsClient({
       return { itens, total: Number(d.result?.total ?? itens.length) };
     },
 
+    /** Reserva o horário de uma OS na agenda (POST /agenda). Uma única tentativa, sem retry. */
+    async reservarAgenda(body) {
+      return (await api('POST', '/agenda', { body })).result ?? {};
+    },
+
     /** Atendimentos (OS) já registrados (GET /os). `from`/`to` em dd/mm/YYYY. Vazio ou status:false => []. */
     async listarAtendimentos({ search, from, to, status, perPage } = {}) {
       return lista(await api('GET', '/os', { query: { search, from, to, status, perPage } }));
