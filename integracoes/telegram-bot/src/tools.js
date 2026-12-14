@@ -1,4 +1,5 @@
 import { addDays, diaSemana, diffDays, isoToBR, todayISO } from './dates.js';
+import { lerInsumos, motivosSemBaixa } from './insumos.js';
 import { ApiError } from './mapos.js';
 import { centsToApi, formatCents, toCents } from './money.js';
 import { formatarHistorico, lerPagamento, lerRecebimentos } from './recebimentos.js';
@@ -144,6 +145,9 @@ export const toolDefinitions = [
     os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
     lancamento_id: { type: 'integer', description: 'id do recebimento no histórico de ver_recebimentos' },
   }, ['os_id', 'lancamento_id']),
+  fn('baixar_insumos_padrao', 'Propõe baixar do estoque os insumos padrão dos serviços de um atendimento (OS) já registrado, ex.: OS criada antes da baixa automática. Itens já baixados são pulados. NÃO executa: pede confirmação ao usuário.', {
+    os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
+  }, ['os_id']),
   fn('baixar_lancamento', 'Propõe dar baixa (marcar como pago) em um lançamento. NÃO executa: pede confirmação ao usuário.', {
     lancamento_id: { type: 'integer', description: 'id retornado por listar_lancamentos' },
     forma_pgto: { type: 'string', enum: FORMAS_PGTO },
@@ -517,6 +521,8 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
       linhas.push(`- ${i.nome}: ${i.quantidade} × ${formatCents(i.precoCents)} = ${formatCents(i.quantidade * i.precoCents)}`);
     }
     linhas.push(`Total: ${formatCents(totalCents)}`);
+    // A prévia com custo é por OS (GET /os/{id}/insumos-padrao) e a OS ainda não existe.
+    if (itens.length) linhas.push('Insumos: os insumos padrão dos serviços serão baixados do estoque (o custo sai na resposta).');
     if (recebimentos.length) {
       linhas.push('Recebimentos a registrar:');
       for (const r of recebimentos) linhas.push(`- ${formatCents(r.valorCents)} (${r.forma}, ${isoToBR(r.dataPagamento)})`);
@@ -755,6 +761,38 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     );
   }
 
+  async function prepararInsumos(args, ctx) {
+    const osId = parseId(args.os_id, 'os_id');
+    let bruto;
+    try {
+      bruto = await mapos.getInsumosPadrao(osId);
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 403 || e.status === 409)) {
+        throw new ValidationError(`Não dá para baixar os insumos padrão da OS #${osId} pelo bot: ${e.message} Avise a usuária; dá para conferir pela tela de custos da OS.`);
+      }
+      throw e;
+    }
+    if (!bruto) throw new ValidationError(`Não encontrei o atendimento #${osId}.`);
+    const d = lerInsumos(bruto);
+    if (!d) throw new ValidationError(`O Map-OS não devolveu a prévia dos insumos do atendimento #${osId}.`);
+    const motivos = motivosSemBaixa(d);
+    if (!d.consumidos.length) {
+      return { content: resultado({ os_id: osId, aviso: `Nada a baixar na OS #${osId}${motivos ? ` (${motivos})` : ''}. Avise a usuária; nada foi feito.` }) };
+    }
+    const linhas = [
+      'Confirma baixar do estoque os insumos padrão deste atendimento?',
+      '',
+      `Cliente: ${d.cliente || '—'}`,
+      `Atendimento: OS #${osId}`,
+      'Insumos a baixar:',
+      ...d.consumidos.map((c) => `- ${c.insumo}: ${c.quantidade} (${formatCents(c.custoCents)})`),
+      `Custo estimado: ${formatCents(d.custoCents)}`,
+      ...(motivos ? [`Não baixa nada: ${motivos}`] : []),
+      'O valor cobrado e o financeiro não mudam.',
+    ];
+    return criar(ctx, 'baixar_insumos_padrao', { osId, cliente: d.cliente }, linhas);
+  }
+
   function criar(ctx, kind, payload, linhas) {
     const actionId = pending.create({ chatId: ctx.chatId, userId: ctx.userId, kind, payload });
     const minutos = Math.round(pending.ttlMs / 60_000);
@@ -777,6 +815,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     adicionar_anotacao: prepararAnotacao,
     agendar_atendimento: prepararAgendamento,
     baixar_lancamento: prepararBaixa,
+    baixar_insumos_padrao: prepararInsumos,
   };
 
   return {

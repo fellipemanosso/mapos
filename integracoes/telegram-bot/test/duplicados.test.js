@@ -68,7 +68,7 @@ test('criar_os: OS de outro dia, cancelada ou de outro cliente não bloqueiam', 
   assert.ok(conf, 'gera a confirmação');
   assert.doesNotMatch(conf.text, /⚠️/);
   await confirmar(s);
-  assert.deepEqual(s.fetch.writes().map((w) => `${w.method} ${w.path}`), ['POST /os', 'POST /os/77/servicos']);
+  assert.deepEqual(s.fetch.writes().map((w) => `${w.method} ${w.path}`), ['POST /os', 'POST /os/77/servicos', 'POST /os/77/insumos-padrao']);
 });
 
 test('criar_os: confirmar_duplicado passa e avisa na confirmação que já há OS no dia', async () => {
@@ -78,7 +78,7 @@ test('criar_os: confirmar_duplicado passa e avisa na confirmação que já há O
   assert.ok(conf, 'gera a confirmação');
   assert.match(conf.text, /⚠️ Atenção: este cliente já tem outra OS nesse dia: OS #90 \(14\/12\/2026, Aberto, total R\$ 300,00\)/);
   await confirmar(s);
-  assert.deepEqual(s.fetch.writes().map((w) => `${w.method} ${w.path}`), ['POST /os', 'POST /os/77/servicos']);
+  assert.deepEqual(s.fetch.writes().map((w) => `${w.method} ${w.path}`), ['POST /os', 'POST /os/77/servicos', 'POST /os/77/insumos-padrao']);
 });
 
 test('criar_os: falha na checagem não bloqueia, mas avisa na confirmação', async () => {

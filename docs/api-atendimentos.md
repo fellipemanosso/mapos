@@ -1,4 +1,4 @@
-# API de agenda e recebimentos de atendimentos
+# API de agenda, recebimentos e insumos de atendimentos
 
 Como todo `/api/v1`, só responde com `API_ENABLED=true` e com `Authorization: Bearer <access_token>` ([api-autenticacao.md](api-autenticacao.md)). Para listar atendimentos (OS) use `GET /api/v1/os` (filtros `search`, `from`, `to` em `dd/mm/AAAA` e `status`).
 
@@ -58,6 +58,32 @@ Respostas: `201` com o estado do atendimento depois do recebimento; `400` com `m
 Permissões `eOs` **e** `eLancamento`, as mesmas do botão "Estornar" da tela. `lancamentoId` é o `id` de um item do `historico` de `GET /os/{id}/recebimentos`. Sem corpo. O registro continua no histórico com o valor original e `estornado: true`; o saldo é recalculado (sem recebimentos ativos, o orçamento volta a ficar aberto para edição).
 
 Respostas: `200` com o estado do atendimento depois do estorno (mesmo formato do `GET`); `403` sem permissão; `404` OS inexistente, recebimento inexistente ou de outro atendimento; `409` recebimento já estornado ou atendimento cancelado.
+
+## Insumos padrão: `GET` e `POST /api/v1/os/{id}/insumos-padrao`
+
+Baixa do estoque os insumos padrão (composição de cada serviço, configurada em Serviços → insumos padrão) dos serviços do atendimento, uma vez por item de serviço: a quantidade da composição vezes a quantidade do serviço, dos lotes que vencem primeiro. É a mesma baixa do painel, com o custo pelo custo de cada lote, visto na tela de custos do atendimento. Sem corpo.
+
+- `POST`: permissões `vOs`, `rFinanceiro`, `eOs` **e** `eInsumo`, as mesmas de movimentar insumos na tela de custos. Itens já baixados são pulados, então repetir a chamada não baixa de novo. Tudo ou nada: se faltar estoque de um insumo, nada é baixado.
+- `GET`: permissões `vOs` **e** `rFinanceiro`. Prévia do que o `POST` baixaria agora e do custo pelos lotes atuais, sem gravar nada (mesmos `409`).
+
+```json
+{
+  "status": true,
+  "result": {
+    "os_id": 12, "cliente": "Gabrielly", "previa": false,
+    "consumidos": [{ "insumo_id": 1, "insumo": "Gaze", "unidade": "un", "quantidade": "4.000", "custo": "8.00" }],
+    "custo_total": "8.00",
+    "servicos": [
+      { "item_id": 31, "servico_id": 1, "servico": "Perfuração", "situacao": "baixado" },
+      { "item_id": 32, "servico_id": 2, "servico": "Brinco extra", "situacao": "sem_composicao" }
+    ]
+  }
+}
+```
+
+`situacao` de cada serviço: `baixado` (nesta chamada; na prévia, `a_baixar`), `ja_baixado` (em chamada anterior) ou `sem_composicao` (nada a baixar; se o serviço ganhar composição depois, ele ainda pode ser baixado). `quantidade` usa até três casas decimais.
+
+Respostas: `201` quando algo foi baixado; `200` quando não havia nada a baixar (e na prévia); `403` sem permissão; `404` OS inexistente; `409` atendimento cancelado, estoque insuficiente (nada é baixado), composição com quantidade fora do limite ou insumo da composição que já tem consumo lançado pela tela de custos neste atendimento (confira os materiais por lá, para não baixar em dobro). Estornar um consumo continua pela tela de custos.
 
 ## Mudar o status
 

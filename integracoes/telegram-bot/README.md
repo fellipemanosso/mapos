@@ -6,7 +6,7 @@ Serviço Node independente que deixa a atendente escrever em texto livre, por ex
 
 O bot usa um LLM (API compatível com OpenAI, com *tool calling*) para entender a mensagem, **busca** clientes, serviços, lançamentos, agenda e atendimentos pela API REST do Map-OS (`/api/v1`) e, antes de gravar qualquer coisa, mostra um resumo montado pelo código com os dados reais do sistema e pede confirmação com botões **✅ Confirmar / ❌ Cancelar**. Só depois do clique ele:
 
-- cria a OS (`POST /os`) e adiciona os serviços (`POST /os/{id}/servicos`);
+- cria a OS (`POST /os`), adiciona os serviços (`POST /os/{id}/servicos`) e baixa do estoque os insumos padrão deles (`POST /os/{id}/insumos-padrao`);
 - registra um recebimento em um atendimento (`POST /os/{id}/recebimentos`); e/ou
 - dá baixa em um lançamento avulso a receber (`POST /lancamentos/{id}/baixa`).
 
@@ -22,6 +22,7 @@ O bot usa um LLM (API compatível com OpenAI, com *tool calling*) para entender 
 | `criar_os` | escrita (confirmação) | "atendi o João, troquei a tela" |
 | `registrar_recebimento` | escrita (confirmação) | "a Fulana pagou R$ 180 no Pix" |
 | `estornar_recebimento` | escrita (confirmação) | "registrei errado o Pix da Fulana, desfaz" |
+| `baixar_insumos_padrao` | escrita (confirmação) | "baixa os insumos da OS 21" (OS que já existe) |
 | `baixar_lancamento` | escrita (confirmação) | "dá baixa no lançamento 45 no Pix" (só lançamentos **não** vinculados a atendimento) |
 
 A **agenda** guarda horários agendados (passados e futuros); as **OS** são os atendimentos registrados. Se nada for encontrado, o bot diz isso e sugere conferir a grafia do nome; ele não inventa atendimentos.
@@ -29,6 +30,8 @@ A **agenda** guarda horários agendados (passados e futuros); as **OS** são os 
 Pagamentos de atendimentos (`registrar_recebimento`): formas aceitas Pix, Dinheiro, Cartão de Crédito e Cartão de Débito. O valor não pode passar do saldo da OS, a data não pode ser futura, e atendimentos que não aceitam recebimento (cancelados, legados/faturados) são recusados com aviso. A confirmação mostra cliente, OS, total, já recebido, valor, saldo após, forma e data, tudo vindo da API. Ao confirmar, o bot lê a OS de novo e só envia se os valores continuam os mesmos; o envio leva uma chave de idempotência derivada do id da ação (repetir não duplica o recebimento).
 
 Estorno (`estornar_recebimento`): só quando a usuária pede para desfazer ou corrigir um pagamento; o recebimento é escolhido pelo `id` do histórico de `ver_recebimentos`. A confirmação mostra cliente, OS, valor/forma/data do pagamento e o saldo após o estorno. Ao confirmar, o bot relê a OS e só envia `POST /os/{id}/recebimentos/{lancamentoId}/estorno` se nada mudou.
+
+Insumos padrão: ao confirmar `criar_os`, depois de adicionar os serviços (e antes da agenda e dos recebimentos), o bot chama `POST /os/{id}/insumos-padrao` uma vez e mostra o que foi baixado e o custo, ou por que não foi (estoque insuficiente, sem permissão...). Essa falha não impede a agenda nem os recebimentos; os insumos podem ser baixados depois pela tela de custos ou com `baixar_insumos_padrao`, cuja confirmação mostra a prévia com o custo (`GET /os/{id}/insumos-padrao`). Itens já baixados são pulados, então pedir de novo não baixa em dobro. Detalhes da API em [docs/api-atendimentos.md](../../docs/api-atendimentos.md).
 
 Zero dependências: usa só `fetch` global e `node:test`. Requer **Node.js 22 ou superior**.
 
@@ -50,6 +53,7 @@ Crie um usuário **só para o bot** (e-mail e senha fortes, **sem 2FA**: o login
 | `vOs`, `aOs`, `eOs` | listar/criar a OS, adicionar serviços, consultar a agenda (`vOs`) e ver/registrar recebimentos |
 | `vLancamento`, `eLancamento` | listar lançamentos, dar baixa e estornar recebimentos (o estorno exige `eOs` + `eLancamento`) |
 | `aLancamento` | registrar recebimentos de atendimentos (`POST /os/{id}/recebimentos` exige `eOs` + `aLancamento`) |
+| `rFinanceiro`, `eInsumo` | baixar os insumos padrão dos serviços (`POST /os/{id}/insumos-padrao` exige `vOs` + `rFinanceiro` + `eOs` + `eInsumo`, as permissões da tela de custos; a prévia, `vOs` + `rFinanceiro`) |
 
 Não dê outras permissões. Se não definir `MAPOS_TECNICO_ID`, o técnico responsável das OS será o próprio usuário do bot.
 

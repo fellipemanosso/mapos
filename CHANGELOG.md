@@ -7,6 +7,7 @@ e [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- API: `GET`/`POST /api/v1/os/{id}/insumos-padrao` mostra e baixa do estoque os insumos padrão dos serviços do atendimento, com as permissões da tela de custos e sem baixar duas vezes o mesmo item; o bot de Telegram baixa os insumos ao registrar o atendimento e ganha `baixar_insumos_padrao`, com confirmação ([docs/api-atendimentos.md](docs/api-atendimentos.md)).
 - API: `POST /api/v1/os/{id}/recebimentos/{lancamentoId}/estorno` estorna um recebimento do atendimento, com as permissões e regras da tela; o bot de Telegram ganha `estornar_recebimento`, com confirmação ([docs/api-atendimentos.md](docs/api-atendimentos.md)).
 - API: `GET /api/v1/agenda` e `GET`/`POST /api/v1/os/{id}/recebimentos` para consultar a agenda e registrar recebimentos de atendimentos ([docs/api-atendimentos.md](docs/api-atendimentos.md)).
 - API: `POST /api/v1/agenda` reserva o horário de um atendimento existente, com as regras da tela da agenda ([docs/api-atendimentos.md](docs/api-atendimentos.md)).
