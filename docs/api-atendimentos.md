@@ -1,0 +1,39 @@
+# API de agenda e recebimentos de atendimentos
+
+Como todo `/api/v1`, só responde com `API_ENABLED=true` e com `Authorization: Bearer <access_token>` ([api-autenticacao.md](api-autenticacao.md)). Para listar atendimentos (OS) use `GET /api/v1/os` (filtros `search`, `from`, `to` em `dd/mm/AAAA` e `status`).
+
+## `GET /api/v1/agenda`
+
+Permissão `vOs`. Reservas da agenda com **início** entre `de` e `ate` (`AAAA-MM-DD`; padrão: hoje e os 6 dias seguintes; no máximo 366 dias). `search` filtra por cliente, beneficiário ou título, sem diferenciar maiúsculas. Reservas canceladas e de atendimentos cancelados não aparecem. No máximo 100 itens, por horário de início; `total` conta todos os que casam.
+
+```json
+{
+  "status": true,
+  "result": {
+    "itens": [
+      { "id": 7, "os_id": 12, "cliente": "Emanuelle Souza", "beneficiario": null, "titulo": "Limpeza",
+        "tipo": "atendimento", "profissional": "Rafaela", "inicio": "2026-12-15 09:00:00", "fim": "2026-12-15 10:00:00" }
+    ],
+    "total": 1
+  }
+}
+```
+
+## `GET /api/v1/os/{id}/recebimentos`
+
+Permissão `vOs`. Total, recebido, saldo e histórico do atendimento, como na tela "Orçamento e recebimentos". `pode_receber` é falso para atendimento cancelado ou faturado no fluxo anterior (`legado`). `404` se a OS não existe.
+
+## `POST /api/v1/os/{id}/recebimentos`
+
+Permissões `eOs` **e** `aLancamento`. Corpo JSON:
+
+| Campo | Regra |
+|---|---|
+| `valor` | obrigatório, maior que zero e até o saldo (`180.00` ou `180,00`) |
+| `forma` | obrigatória: Pix, Dinheiro, Cartão de Crédito ou Cartão de Débito |
+| `data` | `AAAA-MM-DD`; padrão hoje; nunca futura |
+| `tipo` | opcional (`sinal`, `parcial`, `integral`, `quitacao`); se faltar, o servidor calcula pelo total, pelo recebido e pelo valor |
+| `chave` | opcional, 32 caracteres hexadecimais. Repetir a mesma chave no mesmo atendimento não registra duas vezes |
+| `observacoes` | opcional, até 1.000 caracteres |
+
+Respostas: `201` com o estado do atendimento depois do recebimento; `400` com `message` e `errors` por campo; `403` sem permissão; `404` OS inexistente; `409` regra de negócio (valor acima do saldo, atendimento cancelado ou do fluxo anterior). O recebimento segue as mesmas regras da tela: o primeiro recebimento confirma o orçamento, o saldo vira um lançamento pendente e uma quitação o remove.

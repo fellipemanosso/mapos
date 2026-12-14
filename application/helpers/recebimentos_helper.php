@@ -38,3 +38,41 @@ function recebimentoRotulo(string $tipo): string
 {
     return ['sinal' => 'Sinal', 'parcial' => 'Pagamento parcial', 'integral' => 'Pagamento integral', 'quitacao' => 'Quitação', 'saldo' => 'Saldo a receber'][$tipo] ?? $tipo;
 }
+
+/** Tipo do recebimento que o valor representa, para a API não exigir que quem chama o calcule. */
+function recebimentoTipoSugerido(int $total, int $recebido, int $valor): string
+{
+    if ($recebido === 0) {
+        return $valor === $total ? 'integral' : 'sinal';
+    }
+
+    return $valor === $total - $recebido ? 'quitacao' : 'parcial';
+}
+
+/**
+ * Corpo do POST /api/v1/os/{id}/recebimentos no formato do formulário: valor, forma, data (padrão
+ * hoje), tipo (padrão: calculado), chave (32 hex; padrão: aleatória, sem proteção contra repetição) e observações.
+ * $contexto: hoje (AAAA-MM-DD), total e recebido (centavos).
+ *
+ * @param  array<string, mixed>  $entrada
+ * @param  array{hoje: string, total: int, recebido: int}  $contexto
+ * @return array{0: array<string, mixed>, 1: array<string, string>}
+ */
+function recebimentoApiDoPayload(array $entrada, array $contexto): array
+{
+    $texto = static fn (string $campo): string => is_scalar($entrada[$campo] ?? null) ? trim((string) $entrada[$campo]) : '';
+    $valor = valorDecimal($texto('valor'));
+    $tipo = $texto('tipo');
+    if ($tipo === '') {
+        $tipo = $valor === null ? 'parcial' : recebimentoTipoSugerido($contexto['total'], $contexto['recebido'], financeiroCentavos($valor));
+    }
+
+    return recebimentoDoFormulario([
+        'valor' => $texto('valor'),
+        'data' => $texto('data') !== '' ? $texto('data') : $contexto['hoje'],
+        'forma' => $texto('forma'),
+        'tipo' => $tipo,
+        'chave' => $texto('chave') !== '' ? $texto('chave') : bin2hex(random_bytes(16)),
+        'observacoes' => $texto('observacoes'),
+    ], $contexto['hoje']);
+}

@@ -35,6 +35,8 @@ $route['api/v1/os/(:num)/anotacoes/(:num)'] = 'api/v1/OsController/anotacoes/$1/
 $route['api/v1/os/(:num)/anexos'] = 'api/v1/OsController/anexos/$1';
 $route['api/v1/os/(:num)/anexos/(:num)'] = 'api/v1/OsController/anexos/$1/$2';
 $route['api/v1/os/(:num)/desconto'] = 'api/v1/OsController/desconto/$1';
+$route['api/v1/os/(:num)/recebimentos'] = 'api/v1/RecebimentosController/index/$1';
+$route['api/v1/agenda'] = 'api/v1/AgendaController/index';
 
 /*
 Routes for clients API
