@@ -15,6 +15,7 @@ $route['api/v1/logout'] = 'api/v1/UsuariosController/logout';
 $route['api/v1/conta'] = 'api/v1/UsuariosController/conta';
 $route['api/v1/clientes'] = 'api/v1/ClientesController/index';
 $route['api/v1/clientes/(:num)'] = 'api/v1/ClientesController/index/$1';
+$route['api/v1/clientes/(:num)/dependentes'] = 'api/v1/DependentesController/index/$1';
 $route['api/v1/produtos'] = 'api/v1/ProdutosController/index';
 $route['api/v1/produtos/(:num)'] = 'api/v1/ProdutosController/index/$1';
 $route['api/v1/servicos'] = 'api/v1/ServicosController/index';

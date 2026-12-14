@@ -43,3 +43,9 @@ Respostas: `201` com o estado do atendimento depois do recebimento; `400` com `m
 `POST /api/v1/os/{id}/status`, permissão `eOs`. Corpo JSON: `{"status": "Finalizado"}`. Aceita Aberto, Aprovado, Em Andamento, Aguardando Peças e Finalizado (sem diferenciar maiúsculas). Só o status muda: itens, valores e pagamentos não são tocados, então vale também para atendimento com valores confirmados. A mudança entra no histórico de status.
 
 Respostas: `200` com `status_os` e `status_anterior` (também quando o status já era esse); `400` status fora da lista (Cancelado e Faturado não são aceitos, porque mexem em estoque e faturamento); `403` sem permissão; `404` OS inexistente; `409` OS cancelada ou faturada, que não é reaberta por aqui.
+
+## Dependentes (menores atendidos)
+
+`GET /api/v1/clientes/{id}/dependentes` (permissão `vCliente`) lista os dependentes do cliente responsável, como a mãe. `POST /api/v1/clientes/{id}/dependentes` (permissão `eCliente`, a mesma da tela do cliente) cadastra um: `nome` e `parentesco` obrigatórios (ex.: filha) e `nascimento` opcional (`AAAA-MM-DD`, até hoje). Respostas: `201` com o dependente; `400` dados inválidos; `403` sem permissão; `404` cliente inexistente ou fornecedor; `409` já existe dependente com esse nome para o cliente (o existente vem em `result`).
+
+`POST /api/v1/os` aceita `dependente_id`: quem recebe o atendimento (o menor). Ele precisa ser dependente do mesmo `clientes_id`, senão `400`.

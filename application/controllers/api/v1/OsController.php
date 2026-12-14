@@ -155,9 +155,24 @@ class OsController extends REST_Controller
             $dataFinal = date('Y/m/d');
         }
 
+        // Quem recebe o atendimento (menor): precisa ser dependente do mesmo cliente.
+        $dependenteId = $this->post('dependente_id');
+        if ($dependenteId !== null && $dependenteId !== '') {
+            $this->load->model('dependentes_model');
+            $clienteOs = $this->post('clientes_id');
+            if (! ctype_digit((string) $dependenteId) || ! ctype_digit((string) $clienteOs)
+                || ! $this->dependentes_model->doResponsavel((int) $dependenteId, (int) $clienteOs)) {
+                $this->response(['status' => false, 'message' => 'O dependente não pertence a este cliente.'], REST_Controller::HTTP_BAD_REQUEST);
+            }
+            $dependenteId = (int) $dependenteId;
+        } else {
+            $dependenteId = null;
+        }
+
         $data = [
             'dataInicial' => $dataInicial,
             'clientes_id' => $this->post('clientes_id', true),
+            'dependente_id' => $dependenteId,
             'usuarios_id' => $this->post('usuarios_id', true),
             'dataFinal' => $dataFinal,
             'garantia' => $this->post('garantia', true),
