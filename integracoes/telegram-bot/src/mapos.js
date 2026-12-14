@@ -261,6 +261,11 @@ export function createMapOsClient({
       return (await api('POST', `/os/${osId}/recebimentos`, { body })).result ?? {};
     },
 
+    /** Estorna um recebimento (POST /os/{id}/recebimentos/{lancamentoId}/estorno). Uma única tentativa, sem retry. */
+    async estornarRecebimento(osId, lancamentoId) {
+      return (await api('POST', `/os/${osId}/recebimentos/${lancamentoId}/estorno`)).result ?? {};
+    },
+
     /** Busca fresca de um lançamento por id (GET /lancamentos/{id}); null se não existir. */
     getLancamento: (id) => porId(`/lancamentos/${id}`),
 

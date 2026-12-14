@@ -21,11 +21,14 @@ O bot usa um LLM (API compatível com OpenAI, com *tool calling*) para entender 
 | `listar_lancamentos` | leitura | "o que está pendente de receber?" |
 | `criar_os` | escrita (confirmação) | "atendi o João, troquei a tela" |
 | `registrar_recebimento` | escrita (confirmação) | "a Fulana pagou R$ 180 no Pix" |
+| `estornar_recebimento` | escrita (confirmação) | "registrei errado o Pix da Fulana, desfaz" |
 | `baixar_lancamento` | escrita (confirmação) | "dá baixa no lançamento 45 no Pix" (só lançamentos **não** vinculados a atendimento) |
 
 A **agenda** guarda horários agendados (passados e futuros); as **OS** são os atendimentos registrados. Se nada for encontrado, o bot diz isso e sugere conferir a grafia do nome; ele não inventa atendimentos.
 
 Pagamentos de atendimentos (`registrar_recebimento`): formas aceitas Pix, Dinheiro, Cartão de Crédito e Cartão de Débito. O valor não pode passar do saldo da OS, a data não pode ser futura, e atendimentos que não aceitam recebimento (cancelados, legados/faturados) são recusados com aviso. A confirmação mostra cliente, OS, total, já recebido, valor, saldo após, forma e data, tudo vindo da API. Ao confirmar, o bot lê a OS de novo e só envia se os valores continuam os mesmos; o envio leva uma chave de idempotência derivada do id da ação (repetir não duplica o recebimento).
+
+Estorno (`estornar_recebimento`): só quando a usuária pede para desfazer ou corrigir um pagamento; o recebimento é escolhido pelo `id` do histórico de `ver_recebimentos`. A confirmação mostra cliente, OS, valor/forma/data do pagamento e o saldo após o estorno. Ao confirmar, o bot relê a OS e só envia `POST /os/{id}/recebimentos/{lancamentoId}/estorno` se nada mudou.
 
 Zero dependências: usa só `fetch` global e `node:test`. Requer **Node.js 22 ou superior**.
 
@@ -45,7 +48,7 @@ Crie um usuário **só para o bot** (e-mail e senha fortes, **sem 2FA**: o login
 | `vServico` | buscar serviços do catálogo |
 | `aCliente` | cadastrar cliente novo (`criar_cliente` e `cliente_novo` em `criar_os`) |
 | `vOs`, `aOs`, `eOs` | listar/criar a OS, adicionar serviços, consultar a agenda (`vOs`) e ver/registrar recebimentos |
-| `vLancamento`, `eLancamento` | listar lançamentos e dar baixa |
+| `vLancamento`, `eLancamento` | listar lançamentos, dar baixa e estornar recebimentos (o estorno exige `eOs` + `eLancamento`) |
 | `aLancamento` | registrar recebimentos de atendimentos (`POST /os/{id}/recebimentos` exige `eOs` + `aLancamento`) |
 
 Não dê outras permissões. Se não definir `MAPOS_TECNICO_ID`, o técnico responsável das OS será o próprio usuário do bot.

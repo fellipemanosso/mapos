@@ -43,6 +43,20 @@ export function formatarHistorico(historico) {
   }));
 }
 
+/** Item do histórico com esse id de lançamento, com valor em centavos; null se não estiver lá. */
+export function lerPagamento(historico, lancamentoId) {
+  const h = historico.find((x) => Number(x?.id) === lancamentoId);
+  if (!h) return null;
+  return {
+    id: lancamentoId,
+    tipo: h.tipo ?? '',
+    valorCents: centavos(h.valor),
+    data: typeof h.data === 'string' ? h.data.slice(0, 10) : '',
+    forma: h.forma || '—',
+    estornado: verdadeiro(h.estornado),
+  };
+}
+
 /**
  * Chave de idempotência enviada à API: 32 hex minúsculos. O id da ação pendente (128 bits em
  * base64url) vira hex por derivação determinística, então a mesma ação sempre gera a mesma chave.
