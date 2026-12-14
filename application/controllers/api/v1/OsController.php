@@ -867,7 +867,14 @@ class OsController extends REST_Controller
             ], REST_Controller::HTTP_BAD_REQUEST);
         }
 
-        $this->osParaEditar($id, 'OS Faturada/Cancelada não pode ser alterada.');
+        // Anotação não mexe em valores: vale também quando os recebimentos já confirmaram o atendimento
+        // (que fecha a edição). Cancelada e faturada continuam seguindo osParaEditar.
+        $osAnotacao = ctype_digit((string) $id) ? $this->os_model->getById((int) $id) : null;
+        $confirmadaPorRecebimentos = $osAnotacao && (int) ($osAnotacao->financeiro_confirmado ?? 0) === 1
+            && ! in_array($osAnotacao->status, ['Cancelado', 'Faturado'], true);
+        if (! $confirmadaPorRecebimentos) {
+            $this->osParaEditar($id, 'OS Faturada/Cancelada não pode ser alterada.');
+        }
 
         $data = [
             'anotacao' => "[{$this->logged_user()->usuario->nome}] " . $this->post('anotacao', true),
