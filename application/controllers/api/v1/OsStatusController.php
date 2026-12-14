@@ -52,7 +52,10 @@ class OsStatusController extends REST_Controller
             ], REST_Controller::HTTP_BAD_REQUEST);
         }
 
-        if ($os->status === 'Cancelado' || $os->status === 'Faturado' || (int) $os->faturado === 1) {
+        // "faturado" também fica 1 quando os recebimentos confirmam os valores; só o faturamento do
+        // fluxo anterior (faturado sem valores confirmados) e o status Faturado/Cancelado bloqueiam.
+        $legado = (int) $os->faturado === 1 && ! (int) $os->financeiro_confirmado;
+        if ($os->status === 'Cancelado' || $os->status === 'Faturado' || $legado) {
             $this->response([
                 'status' => false,
                 'message' => 'Este atendimento está ' . ($os->status === 'Cancelado' ? 'cancelado' : 'faturado') . ' e o status não pode ser mudado por aqui.',
