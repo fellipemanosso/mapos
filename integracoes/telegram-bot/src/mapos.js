@@ -233,6 +233,11 @@ export function createMapOsClient({
     /** Situação de recebimentos de uma OS (GET /os/{id}/recebimentos); null se a OS não existir. */
     getRecebimentos: (osId) => porId(`/os/${osId}/recebimentos`),
 
+    /** Muda só o status da OS (POST /os/{id}/status). Uma única tentativa, sem retry. */
+    async atualizarStatusOs(osId, status) {
+      return (await api('POST', `/os/${osId}/status`, { body: { status } })).result ?? {};
+    },
+
     /** Registra um recebimento (POST /os/{id}/recebimentos). Uma única tentativa, sem retry. */
     async registrarRecebimento(osId, body) {
       return (await api('POST', `/os/${osId}/recebimentos`, { body })).result ?? {};
