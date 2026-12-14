@@ -195,7 +195,7 @@ export function makeConfig(over = {}) {
   return { allowedUserIds: new Set([RAFAELA, OUTRA_ALLOWED]), timeZone: 'America/Sao_Paulo', tecnicoId: null, ...over };
 }
 
-export function setup({ llmSteps = [finalText('ok')], routes = {}, config = makeConfig(), now = fakeClock() } = {}) {
+export function setup({ llmSteps = [finalText('ok')], routes = {}, config = makeConfig(), now = fakeClock(), transcriber } = {}) {
   const fetch = createFakeMapOsFetch(standardHandler(routes));
   const mapos = createMapOsClient({
     baseUrl: BASE,
@@ -207,7 +207,7 @@ export function setup({ llmSteps = [finalText('ok')], routes = {}, config = make
   });
   const telegram = fakeTelegram();
   const llm = scriptedLlm(llmSteps);
-  const bot = createBot({ config, telegram, llm, mapos, now });
+  const bot = createBot({ config, telegram, llm, mapos, transcriber, now });
   return { bot, telegram, llm, mapos, fetch, now };
 }
 

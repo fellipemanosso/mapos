@@ -67,6 +67,7 @@ cp .env.example .env   # preencha os valores
 | `MAPOS_EMAIL`, `MAPOS_PASSWORD` | usuário dedicado do bot |
 | `MAPOS_TECNICO_ID` | opcional; padrão: id do usuário logado na API |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | padrão `https://api.openai.com/v1` e `gpt-4.1-mini` |
+| `OPENAI_TRANSCRIBE_MODEL` | opcional; modelo de transcrição dos áudios (padrão `gpt-4o-mini-transcribe`), chamado em `LLM_BASE_URL/audio/transcriptions` com a mesma `LLM_API_KEY` |
 | `BOT_TIMEZONE` | opcional; padrão `America/Sao_Paulo` |
 
 O arquivo `.env` **nunca** deve ser versionado (já está no `.gitignore` desta pasta).
@@ -126,7 +127,12 @@ docker run -d --restart=always --env-file .env mapos-telegram-bot
 - **Lançamentos ligados a atendimento**: o bot **não** dá baixa direta nesses lançamentos (`baixar_lancamento`); pagamentos de atendimentos entram por `registrar_recebimento`, com confirmação, releitura da OS antes do envio e chave de idempotência.
 - Use sempre **HTTPS** (o bot recusa `http://` fora de localhost), um usuário de API com o mínimo de permissões, e mantenha `.env` com permissão restrita (`chmod 600`).
 - Dados lidos do Map-OS (nomes, descrições) são entregues ao LLM como dados; a confirmação por botão é a barreira contra instruções maliciosas embutidas neles. Confira sempre o resumo antes de confirmar.
-- Só mensagens de texto são aceitas. Comandos: `/start` (ajuda) e `/limpar` (zera a conversa).
+- Só mensagens de texto e de voz são aceitas. Comandos: `/start` (ajuda) e `/limpar` (zera a conversa).
+
+## Áudio e fotos
+
+- **Voz/áudio**: o bot baixa o arquivo pelo Telegram (`getFile`), transcreve em `LLM_BASE_URL/audio/transcriptions` (modelo `OPENAI_TRANSCRIBE_MODEL`), responde primeiro com `Entendi: “…”` para ela conferir o que foi entendido e segue como se o texto tivesse sido digitado (mesma allowlist, mesma fila por conversa, mesmas confirmações). Limites, conferidos **antes** do download: até 3 minutos e 10 MB. Se a transcrição falhar, o bot pede para digitar. O log guarda só duração, bytes, tempo e ok/erro, nunca o texto. O provedor em `LLM_BASE_URL` precisa oferecer o endpoint de transcrição (a OpenAI oferece).
+- **Fotos, documentos, figurinhas e outros**: não são lidos (sem visão). O bot responde uma vez (um álbum gera um aviso só) que entende só texto e áudio e que valores de pagamento devem ser digitados.
 
 ## Avisos automáticos
 

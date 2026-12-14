@@ -1,3 +1,4 @@
+import { createTranscriber } from './audio.js';
 import { ConfigError, loadConfig } from './config.js';
 import { createBot } from './bot.js';
 import { createReminders } from './lembretes.js';
@@ -48,7 +49,8 @@ async function main() {
 
   const telegram = createTelegramClient({ token: config.telegramToken });
   const llm = createLlmClient({ baseUrl: config.llmBaseUrl, apiKey: config.llmApiKey, model: config.llmModel });
-  const bot = createBot({ config, telegram, llm, mapos, log });
+  const transcriber = createTranscriber({ baseUrl: config.llmBaseUrl, apiKey: config.llmApiKey, model: config.transcribeModel });
+  const bot = createBot({ config, telegram, llm, mapos, transcriber, log });
 
   const lembretes = createReminders({ config, telegram, mapos, memory: bot.memory, log });
   const abort = new AbortController();
