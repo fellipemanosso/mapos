@@ -1,10 +1,14 @@
-import { isoToBR, todayISO } from './dates.js';
+import { addDays, diaSemana, diffDays, isoToBR, todayISO } from './dates.js';
 import { centsToApi, formatCents, toCents } from './money.js';
+import { formatarHistorico, lerRecebimentos } from './recebimentos.js';
 import {
   FORMAS_PGTO,
+  FORMAS_RECEBIMENTO,
   MAX_SERVICOS,
   ValidationError,
   normalizarFormaPgto,
+  normalizarFormaRecebimento,
+  parseDataISO,
   parseDataPagamento,
   parseId,
   parsePreco,
@@ -14,6 +18,10 @@ import {
 
 export const AGUARDANDO_CONFIRMACAO = 'aguardando confirmação do usuário';
 const STATUS_LANCAMENTO = ['pendente', 'vencido', 'pago'];
+const MAX_DIAS_AGENDA = 366;
+const MAX_AGENDA_EXIBIDA = 50;
+const MAX_ATENDIMENTOS_EXIBIDOS = 15;
+const ATENDIMENTOS_POR_PAGINA = 30;
 
 const fn = (name, description, properties, required = []) => ({
   type: 'function',
@@ -31,6 +39,20 @@ export const toolDefinitions = [
     texto: { type: 'string', description: 'Filtro opcional (descrição ou nome do cliente)' },
     status: { type: 'string', enum: STATUS_LANCAMENTO, description: 'Padrão: pendente' },
   }),
+  fn('listar_agenda', 'Lista horários da agenda (compromissos agendados, passados e futuros) por período e/ou texto. Sem datas: hoje + 6 dias. Retorna cliente, título, profissional, data e hora.', {
+    texto: { type: 'string', description: 'Filtro opcional: nome do cliente/beneficiário ou título' },
+    de: { type: 'string', description: 'Data inicial YYYY-MM-DD' },
+    ate: { type: 'string', description: 'Data final YYYY-MM-DD (período máximo de 366 dias)' },
+  }),
+  fn('listar_atendimentos', 'Lista atendimentos (OS) já registrados, por nome/documento do cliente, período e/ou status. Retorna id da OS, cliente, datas, status e valores.', {
+    texto: { type: 'string', description: 'Nome ou documento do cliente' },
+    de: { type: 'string', description: 'Data inicial YYYY-MM-DD' },
+    ate: { type: 'string', description: 'Data final YYYY-MM-DD' },
+    status: { type: 'string', description: 'Um status da OS, ex.: Aberto, Finalizado, Cancelado' },
+  }),
+  fn('ver_recebimentos', 'Mostra total, já recebido, saldo e histórico de recebimentos de um atendimento (OS).', {
+    os_id: { type: 'integer', description: 'id da OS (idOs retornado por listar_atendimentos)' },
+  }, ['os_id']),
   fn('criar_os', 'Propõe o registro de um atendimento (OS) com serviços. NÃO executa: pede confirmação ao usuário.', {
     cliente_id: { type: 'integer', description: 'id retornado por buscar_clientes' },
     descricao: { type: 'string', description: 'Descrição curta do atendimento/equipamento' },
@@ -50,6 +72,12 @@ export const toolDefinitions = [
       },
     },
   }, ['cliente_id', 'descricao', 'servicos']),
+  fn('registrar_recebimento', 'Propõe registrar um pagamento recebido de um atendimento (OS). NÃO executa: pede confirmação ao usuário.', {
+    os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
+    valor: { type: 'number', description: 'Valor recebido em reais (ex.: 180 ou 180.50)' },
+    forma_pgto: { type: 'string', enum: FORMAS_RECEBIMENTO },
+    data_pagamento: { type: 'string', description: 'YYYY-MM-DD; omita para hoje' },
+  }, ['os_id', 'valor', 'forma_pgto']),
   fn('baixar_lancamento', 'Propõe dar baixa (marcar como pago) em um lançamento. NÃO executa: pede confirmação ao usuário.', {
     lancamento_id: { type: 'integer', description: 'id retornado por listar_lancamentos' },
     forma_pgto: { type: 'string', enum: FORMAS_PGTO },
@@ -106,6 +134,107 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
         vinculado_a_atendimento: Boolean(l.vinculado_a_atendimento),
         atendimento_id: l.atendimento_id ?? null,
       })),
+    });
+  }
+
+  function intervaloDatas(args, { exigeAmbas = false } = {}) {
+    let de = parseDataISO(args.de, 'de');
+    let ate = parseDataISO(args.ate, 'ate');
+    if (exigeAmbas && (de || ate)) {
+      de ||= hoje();
+      ate ||= addDays(de, 6);
+    }
+    if (de && ate) {
+      const dias = diffDays(ate, de);
+      if (dias < 0) throw new ValidationError('A data final (ate) é anterior à data inicial (de).');
+      if (exigeAmbas && dias > MAX_DIAS_AGENDA) throw new ValidationError(`O período da agenda pode ter no máximo ${MAX_DIAS_AGENDA} dias.`);
+    }
+    return { de, ate };
+  }
+
+  async function listarAgenda(args) {
+    const search = textoBusca(args.texto, false);
+    const { de, ate } = intervaloDatas(args, { exigeAmbas: true });
+    const { itens, total } = await mapos.listarAgenda({ de, ate, search });
+    const compromissos = itens.slice(0, MAX_AGENDA_EXIBIDA).map((a) => {
+      const ini = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(String(a.inicio ?? ''));
+      const fim = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(String(a.fim ?? ''));
+      return {
+        id: a.id,
+        os_id: a.os_id ?? null,
+        cliente: a.cliente ?? null,
+        beneficiario: a.beneficiario ?? null,
+        titulo: a.titulo ?? null,
+        tipo: a.tipo ?? null,
+        profissional: a.profissional ?? null,
+        data: ini ? isoToBR(ini[1]) : null,
+        dia_semana: ini ? diaSemana(ini[1]) : null,
+        hora_inicio: ini ? ini[2] : null,
+        hora_fim: fim ? fim[2] : null,
+      };
+    });
+    return resultado({
+      total,
+      exibidos: compromissos.length,
+      ...(de ? { periodo: `${isoToBR(de)} a ${isoToBR(ate)}` } : {}),
+      compromissos,
+      ...(compromissos.length === 0 ? { aviso: 'Nenhum compromisso encontrado na agenda neste filtro.' } : {}),
+    });
+  }
+
+  async function listarAtendimentos(args) {
+    const search = textoBusca(args.texto, false);
+    const status = parseTexto(args.status, 'status', { max: 50 });
+    const { de, ate } = intervaloDatas(args);
+    const brutos = await mapos.listarAtendimentos({
+      search,
+      from: de ? isoToBR(de) : undefined,
+      to: ate ? isoToBR(ate) : undefined,
+      status,
+      perPage: ATENDIMENTOS_POR_PAGINA,
+    });
+    const vistos = new Set();
+    const unicos = brutos.filter((o) => {
+      if (!o || o.idOs === undefined || o.idOs === null || vistos.has(String(o.idOs))) return false;
+      vistos.add(String(o.idOs));
+      return true;
+    });
+    const dinheiro = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : formatCents(toCents(v)));
+    const atendimentos = unicos.slice(0, MAX_ATENDIMENTOS_EXIBIDOS).map((o) => ({
+      id: o.idOs,
+      cliente: o.nomeCliente ?? null,
+      data_inicial: o.dataInicial ? isoToBR(o.dataInicial) : null,
+      data_final: o.dataFinal ? isoToBR(o.dataFinal) : null,
+      status: o.status ?? null,
+      descricao: o.descricaoProduto ? String(o.descricaoProduto).slice(0, 200) : null,
+      defeito: o.defeito ? String(o.defeito).slice(0, 200) : null,
+      total_produtos: dinheiro(o.totalProdutos),
+      total_servicos: dinheiro(o.totalServicos),
+    }));
+    return resultado({
+      encontrados: unicos.length,
+      exibidos: atendimentos.length,
+      atendimentos,
+      ...(unicos.length === 0 ? { aviso: 'Nenhum atendimento encontrado neste filtro.' } : {}),
+    });
+  }
+
+  async function verRecebimentos(args) {
+    const osId = parseId(args.os_id, 'os_id');
+    const r = await mapos.getRecebimentos(osId);
+    if (!r) throw new ValidationError(`Não encontrei o atendimento #${osId}.`);
+    const d = lerRecebimentos(r);
+    if (!d) throw new ValidationError(`O Map-OS não devolveu os valores de recebimento do atendimento #${osId}.`);
+    return resultado({
+      os_id: osId,
+      cliente: d.cliente,
+      status_os: d.statusOs,
+      total: formatCents(d.totalCents),
+      recebido: formatCents(d.recebidoCents),
+      saldo: formatCents(d.saldoCents),
+      pode_receber: d.podeReceber,
+      legado: d.legado,
+      historico: formatarHistorico(d.historico),
     });
   }
 
@@ -172,6 +301,63 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     return criar(ctx, 'criar_os', { clienteId, clienteNome, descricao, defeito, observacoes, itens, totalCents }, linhas);
   }
 
+  async function prepararRecebimento(args, ctx) {
+    const osId = parseId(args.os_id, 'os_id');
+    const valorCents = parsePreco(args.valor);
+    const forma = normalizarFormaRecebimento(args.forma_pgto);
+    const dataPagamento = parseDataPagamento(args.data_pagamento, hoje());
+
+    const bruto = await mapos.getRecebimentos(osId);
+    if (!bruto) throw new ValidationError(`Não encontrei o atendimento #${osId}.`);
+    const r = lerRecebimentos(bruto);
+    if (!r) throw new ValidationError(`O Map-OS não devolveu os valores de recebimento do atendimento #${osId}.`);
+    if (r.legado) {
+      throw new ValidationError(
+        `O atendimento #${osId} é um caso legado (já faturado) e não aceita recebimento pelo bot. Avise que deve ser feito pelo Map-OS.`,
+      );
+    }
+    if (!r.podeReceber) {
+      throw new ValidationError(
+        `O atendimento #${osId}${r.statusOs ? ` (${r.statusOs})` : ''} não pode receber pagamentos agora. Avise que deve ser tratado pelo Map-OS.`,
+      );
+    }
+    if (valorCents > r.saldoCents) {
+      throw new ValidationError(
+        `O valor ${formatCents(valorCents)} é maior que o saldo a receber do atendimento #${osId} (${formatCents(r.saldoCents)}). Confirme o valor com o usuário.`,
+      );
+    }
+    const cliente = r.cliente || 'Cliente não informado';
+
+    const linhas = [
+      'Confirma registrar este recebimento?',
+      '',
+      `Cliente: ${cliente}`,
+      `Atendimento: OS #${osId}`,
+      `Total do atendimento: ${formatCents(r.totalCents)}`,
+      `Já recebido: ${formatCents(r.recebidoCents)}`,
+      `Valor a receber agora: ${formatCents(valorCents)}`,
+      `Saldo após o pagamento: ${formatCents(r.saldoCents - valorCents)}`,
+      `Forma de pagamento: ${forma}`,
+      `Data do pagamento: ${isoToBR(dataPagamento)}`,
+    ];
+    return criar(
+      ctx,
+      'registrar_recebimento',
+      {
+        osId,
+        cliente,
+        forma,
+        dataPagamento,
+        valorCents,
+        // situação confirmada pela usuária: se mudar até o clique, nada é enviado
+        totalCents: r.totalCents,
+        recebidoCents: r.recebidoCents,
+        saldoCents: r.saldoCents,
+      },
+      linhas,
+    );
+  }
+
   async function prepararBaixa(args, ctx) {
     const lancamentoId = parseId(args.lancamento_id, 'lancamento_id');
     const forma = normalizarFormaPgto(args.forma_pgto);
@@ -226,6 +412,10 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     buscar_clientes: async (a) => ({ content: await buscarClientes(a) }),
     buscar_servicos: async (a) => ({ content: await buscarServicos(a) }),
     listar_lancamentos: async (a) => ({ content: await listarLancamentos(a) }),
+    listar_agenda: async (a) => ({ content: await listarAgenda(a) }),
+    listar_atendimentos: async (a) => ({ content: await listarAtendimentos(a) }),
+    ver_recebimentos: async (a) => ({ content: await verRecebimentos(a) }),
+    registrar_recebimento: prepararRecebimento,
     criar_os: prepararCriarOs,
     baixar_lancamento: prepararBaixa,
   };

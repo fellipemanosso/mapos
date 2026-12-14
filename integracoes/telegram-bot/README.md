@@ -4,10 +4,28 @@ Serviço Node independente que deixa a atendente escrever em texto livre, por ex
 
 > atendi o João, troquei a tela, R$ 300 no Pix
 
-O bot usa um LLM (API compatível com OpenAI, com *tool calling*) para entender a mensagem, **busca** clientes, serviços e lançamentos pela API REST do Map-OS (`/api/v1`) e, antes de gravar qualquer coisa, mostra um resumo montado pelo código com os dados reais do sistema e pede confirmação com botões **✅ Confirmar / ❌ Cancelar**. Só depois do clique ele:
+O bot usa um LLM (API compatível com OpenAI, com *tool calling*) para entender a mensagem, **busca** clientes, serviços, lançamentos, agenda e atendimentos pela API REST do Map-OS (`/api/v1`) e, antes de gravar qualquer coisa, mostra um resumo montado pelo código com os dados reais do sistema e pede confirmação com botões **✅ Confirmar / ❌ Cancelar**. Só depois do clique ele:
 
-- cria a OS (`POST /os`) e adiciona os serviços (`POST /os/{id}/servicos`); e/ou
-- dá baixa em um lançamento a receber (`POST /lancamentos/{id}/baixa`).
+- cria a OS (`POST /os`) e adiciona os serviços (`POST /os/{id}/servicos`);
+- registra um recebimento em um atendimento (`POST /os/{id}/recebimentos`); e/ou
+- dá baixa em um lançamento avulso a receber (`POST /lancamentos/{id}/baixa`).
+
+## O que o bot faz
+
+| Ferramenta | Tipo | Exemplo de frase |
+|------------|------|------------------|
+| `buscar_clientes`, `buscar_servicos` | leitura | "atendi o João, troquei a tela, R$ 300 no Pix" |
+| `listar_agenda` | leitura | "tem atendimento amanhã?", "o que tenho na agenda essa semana?" |
+| `listar_atendimentos` | leitura | "quando atendi a Fulana?", "quais OS estão abertas?" |
+| `ver_recebimentos` | leitura | "quanto falta a Fulana pagar?" |
+| `listar_lancamentos` | leitura | "o que está pendente de receber?" |
+| `criar_os` | escrita (confirmação) | "atendi o João, troquei a tela" |
+| `registrar_recebimento` | escrita (confirmação) | "a Fulana pagou R$ 180 no Pix" |
+| `baixar_lancamento` | escrita (confirmação) | "dá baixa no lançamento 45 no Pix" (só lançamentos **não** vinculados a atendimento) |
+
+A **agenda** guarda horários agendados (passados e futuros); as **OS** são os atendimentos registrados. Se nada for encontrado, o bot diz isso e sugere conferir a grafia do nome; ele não inventa atendimentos.
+
+Pagamentos de atendimentos (`registrar_recebimento`): formas aceitas Pix, Dinheiro, Cartão de Crédito e Cartão de Débito. O valor não pode passar do saldo da OS, a data não pode ser futura, e atendimentos que não aceitam recebimento (cancelados, legados/faturados) são recusados com aviso. A confirmação mostra cliente, OS, total, já recebido, valor, saldo após, forma e data, tudo vindo da API. Ao confirmar, o bot lê a OS de novo e só envia se os valores continuam os mesmos; o envio leva uma chave de idempotência derivada do id da ação (repetir não duplica o recebimento).
 
 Zero dependências: usa só `fetch` global e `node:test`. Requer **Node.js 22 ou superior**.
 
@@ -25,8 +43,9 @@ Crie um usuário **só para o bot** (e-mail e senha fortes, **sem 2FA**: o login
 |-----------|----------|
 | `vCliente` | buscar clientes |
 | `vServico` | buscar serviços do catálogo |
-| `vOs`, `aOs`, `eOs` | criar a OS e adicionar serviços |
+| `vOs`, `aOs`, `eOs` | listar/criar a OS, adicionar serviços, consultar a agenda (`vOs`) e ver/registrar recebimentos |
 | `vLancamento`, `eLancamento` | listar lançamentos e dar baixa |
+| `aLancamento` | registrar recebimentos de atendimentos (`POST /os/{id}/recebimentos` exige `eOs` + `aLancamento`) |
 
 Não dê outras permissões. Se não definir `MAPOS_TECNICO_ID`, o técnico responsável das OS será o próprio usuário do bot.
 
@@ -100,10 +119,10 @@ docker run -d --restart=always --env-file .env mapos-telegram-bot
 ## Como funciona a segurança
 
 - **Allowlist**: mensagens e cliques de ids fora de `TELEGRAM_ALLOWED_USER_IDS` são ignorados (só o id é logado; não há resposta, chamada ao LLM nem à API).
-- **O modelo não grava nada**: `criar_os` e `baixar_lancamento` apenas validam os dados, consultam a API e registram uma *ação pendente* (id aleatório de 128 bits, presa ao chat e ao usuário, válida por 10 minutos, uso único). O texto de confirmação vem de consultas reais (nome do cliente, serviços e preços, descrição/cliente/valor/vencimento do lançamento), nunca do texto do modelo.
+- **O modelo não grava nada**: `criar_os`, `registrar_recebimento` e `baixar_lancamento` apenas validam os dados, consultam a API e registram uma *ação pendente* (id aleatório de 128 bits, presa ao chat e ao usuário, válida por 10 minutos, uso único). O texto de confirmação vem de consultas reais (nome do cliente, serviços e preços, descrição/cliente/valor/vencimento do lançamento), nunca do texto do modelo.
 - **Baixa protegida**: o `valor` enviado é o valor líquido que a usuária viu na confirmação; se o lançamento mudar até o clique, o servidor responde 409 e nada é baixado.
 - **Sem retry de escrita**: cada escrita é tentada uma vez; se `POST /os` funcionar e algum serviço falhar, o bot informa o número da OS e exatamente o que falhou.
-- **Lançamentos ligados a atendimento**: o bot **não** dá baixa em lançamentos vinculados ao fluxo de recebimento de um atendimento; isso deve ser feito no Map-OS.
+- **Lançamentos ligados a atendimento**: o bot **não** dá baixa direta nesses lançamentos (`baixar_lancamento`); pagamentos de atendimentos entram por `registrar_recebimento`, com confirmação, releitura da OS antes do envio e chave de idempotência.
 - Use sempre **HTTPS** (o bot recusa `http://` fora de localhost), um usuário de API com o mínimo de permissões, e mantenha `.env` com permissão restrita (`chmod 600`).
 - Dados lidos do Map-OS (nomes, descrições) são entregues ao LLM como dados; a confirmação por botão é a barreira contra instruções maliciosas embutidas neles. Confira sempre o resumo antes de confirmar.
 - Só mensagens de texto são aceitas. Comandos: `/start` (ajuda) e `/limpar` (zera a conversa).

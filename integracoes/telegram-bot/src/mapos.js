@@ -214,6 +214,26 @@ export function createMapOsClient({
 
     listarLancamentos,
 
+    /** Agenda (GET /agenda). Sem de/ate a API usa a semana padrão (hoje + 6 dias). */
+    async listarAgenda({ de, ate, search } = {}) {
+      const d = await api('GET', '/agenda', { query: { de, ate, search } });
+      const itens = Array.isArray(d.result?.itens) ? d.result.itens : [];
+      return { itens, total: Number(d.result?.total ?? itens.length) };
+    },
+
+    /** Atendimentos (OS) já registrados (GET /os). `from`/`to` em dd/mm/YYYY. Vazio ou status:false => []. */
+    async listarAtendimentos({ search, from, to, status, perPage } = {}) {
+      return lista(await api('GET', '/os', { query: { search, from, to, status, perPage } }));
+    },
+
+    /** Situação de recebimentos de uma OS (GET /os/{id}/recebimentos); null se a OS não existir. */
+    getRecebimentos: (osId) => porId(`/os/${osId}/recebimentos`),
+
+    /** Registra um recebimento (POST /os/{id}/recebimentos). Uma única tentativa, sem retry. */
+    async registrarRecebimento(osId, body) {
+      return (await api('POST', `/os/${osId}/recebimentos`, { body })).result ?? {};
+    },
+
     /** Busca fresca de um lançamento por id (GET /lancamentos/{id}); null se não existir. */
     getLancamento: (id) => porId(`/lancamentos/${id}`),
 

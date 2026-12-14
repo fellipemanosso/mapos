@@ -1,6 +1,7 @@
 import { isoToBR, todayISO } from './dates.js';
 import { centsToApi, formatCents } from './money.js';
 import { ApiError } from './mapos.js';
+import { chaveIdempotencia, lerRecebimentos } from './recebimentos.js';
 
 const INCERTO = 'Não recebi resposta do Map-OS; não sei se foi registrado. Confira no sistema antes de repetir.';
 
@@ -78,8 +79,52 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
     }
   }
 
+  async function registrarRecebimento(p, actionId) {
+    const rotulo = `${formatCents(p.valorCents)} (${p.forma}, ${isoToBR(p.dataPagamento)}) no atendimento #${p.osId}`;
+
+    // Releitura fresca: só envia se a situação ainda for a que a usuária confirmou.
+    let atual;
+    try {
+      atual = lerRecebimentos(await mapos.getRecebimentos(p.osId));
+    } catch (e) {
+      const motivo = e instanceof ApiError ? e.message : 'erro inesperado';
+      return { text: `❌ Não consegui conferir o atendimento #${p.osId} antes de registrar: ${motivo}\nNada foi registrado.` };
+    }
+    if (!atual) return { text: `❌ Não consegui conferir os valores do atendimento #${p.osId} no Map-OS. Nada foi registrado.` };
+    if (atual.legado || !atual.podeReceber) {
+      return { text: `❌ O atendimento #${p.osId} não pode mais receber pagamentos pelo bot. Nada foi registrado.` };
+    }
+    if (atual.totalCents !== p.totalCents || atual.recebidoCents !== p.recebidoCents || atual.saldoCents !== p.saldoCents) {
+      return {
+        text: `❌ Os valores do atendimento #${p.osId} mudaram desde a confirmação (agora: total ${formatCents(atual.totalCents)}, recebido ${formatCents(atual.recebidoCents)}, saldo ${formatCents(atual.saldoCents)}). Nada foi registrado; peça de novo.`,
+      };
+    }
+
+    try {
+      const r = await mapos.registrarRecebimento(p.osId, {
+        valor: centsToApi(p.valorCents),
+        forma: p.forma,
+        data: p.dataPagamento,
+        chave: chaveIdempotencia(actionId),
+      });
+      const depois = lerRecebimentos(r);
+      const saldoCents = depois ? depois.saldoCents : p.saldoCents - p.valorCents;
+      const linhas = [`✅ Recebimento registrado: ${rotulo} de ${p.cliente}.`];
+      if (depois) linhas.push(`Total: ${formatCents(depois.totalCents)} · Recebido: ${formatCents(depois.recebidoCents)}`);
+      linhas.push(`Saldo restante: ${formatCents(saldoCents)}.`);
+      return { text: linhas.join('\n') };
+    } catch (e) {
+      if (e instanceof ApiError && (e.kind === 'network' || e.status >= 500)) {
+        return { text: `⚠️ Ao registrar o recebimento: ${INCERTO}` };
+      }
+      const motivo = e instanceof ApiError ? e.message : 'erro inesperado';
+      return { text: `❌ Não foi possível registrar o recebimento: ${motivo}\nNada foi registrado.` };
+    }
+  }
+
   return {
     async run(action) {
+      if (action.kind === 'registrar_recebimento') return registrarRecebimento(action.payload, action.id);
       if (action.kind === 'criar_os') return criarOs(action.payload);
       if (action.kind === 'baixar_lancamento') return baixar(action.payload);
       throw new Error(`tipo de ação desconhecido: ${action.kind}`);

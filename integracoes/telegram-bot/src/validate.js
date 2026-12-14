@@ -22,6 +22,9 @@ export const FORMAS_PGTO = [
   'Promissória',
 ];
 
+// Formas aceitas pelo endpoint de recebimentos de atendimento.
+export const FORMAS_RECEBIMENTO = ['Pix', 'Dinheiro', 'Cartão de Crédito', 'Cartão de Débito'];
+
 export const MAX_PRECO = 1_000_000;
 export const MAX_QUANTIDADE = 1000;
 export const MAX_SERVICOS = 20;
@@ -53,6 +56,25 @@ export function normalizarFormaPgto(valor) {
     );
   }
   return forma;
+}
+
+export function normalizarFormaRecebimento(valor) {
+  const forma = typeof valor === 'string' ? FORMAS_POR_CHAVE.get(semAcento(valor)) : undefined;
+  if (!forma || !FORMAS_RECEBIMENTO.includes(forma)) {
+    throw new ValidationError(
+      `Forma de pagamento inválida ou ambígua para recebimento. Opções válidas: ${FORMAS_RECEBIMENTO.join(', ')}. Pergunte ao usuário.`,
+    );
+  }
+  return forma;
+}
+
+/** Data opcional YYYY-MM-DD (real). Retorna '' quando ausente. */
+export function parseDataISO(valor, nome) {
+  if (valor === undefined || valor === null || valor === '') return '';
+  if (typeof valor !== 'string' || !isRealISODate(valor.trim())) {
+    throw new ValidationError(`${nome} inválida: use o formato YYYY-MM-DD.`);
+  }
+  return valor.trim();
 }
 
 export function parseId(valor, nome) {
