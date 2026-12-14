@@ -177,6 +177,7 @@ export function createBot({ config, telegram, llm, mapos, log = silentLogger, no
   }
 
   return {
+    memory,
     /** Trata um update do Telegram. Nunca rejeita. */
     handleUpdate(update) {
       const msg = update.message;
