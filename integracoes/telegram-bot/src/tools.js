@@ -480,6 +480,9 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     if (!bruto) throw new ValidationError(`Não encontrei o atendimento #${osId}.`);
     const r = lerRecebimentos(bruto);
     const atual = r?.statusOs || String(bruto.status_os ?? '');
+    if (r?.legado) {
+      throw new ValidationError(`O atendimento #${osId} foi faturado no fluxo anterior e o status não pode ser mudado pelo bot. Avise que deve ser feito pelo Map-OS.`);
+    }
     if (['Cancelado', 'Faturado'].includes(atual)) {
       throw new ValidationError(`O atendimento #${osId} está ${atual.toLowerCase()} e o status não pode ser mudado pelo bot. Avise que deve ser feito pelo Map-OS.`);
     }

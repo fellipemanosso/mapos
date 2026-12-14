@@ -43,3 +43,13 @@ test('atualizar_status: API recusa (OS faturada) e o bot diz que nada foi altera
   await s.bot.handleUpdate(cbUpdate(RAFAELA, botoes(s.telegram).ok, { text: s.telegram.sent[0].text }));
   assert.match(s.telegram.sent.at(-1).text, /Não foi possível mudar o status.*faturado.*Nada foi alterado/s);
 });
+
+test('atualizar_status: OS faturada no fluxo anterior (legado) não gera confirmação', async () => {
+  const s = setup({
+    routes: { 'GET /os/88/recebimentos': [200, { status: true, result: { os_id: 88, cliente: 'X', status_os: 'Aberto', total: '10.00', recebido: '0.00', saldo: '10.00', pode_receber: false, legado: true, historico: [] } }] },
+    llmSteps: [toolCall('atualizar_status', { os_id: 88, status: 'Finalizado' }), finalText('Pelo Map-OS.')],
+  });
+  await s.bot.handleUpdate(msgUpdate(RAFAELA, 'finaliza a OS 88'));
+  assert.match(s.llm.calls[1].messages.find((m) => m.role === 'tool').content, /fluxo anterior/);
+  assert.equal(s.telegram.sent.every((m) => !m.replyMarkup), true);
+});
