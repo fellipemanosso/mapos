@@ -95,6 +95,9 @@ export const toolDefinitions = [
         required: ['valor', 'forma_pgto'],
       },
     },
+    menor: { type: 'boolean', description: 'OBRIGATÓRIO. true se quem é atendido é menor de idade (bebê, criança, adolescente); false se for adulto. Se não ficou claro, pergunte à usuária.' },
+    nome_menor: { type: 'string', description: 'Nome do bebê/criança atendido. Obrigatório quando menor=true.' },
+    parentesco: { type: 'string', description: 'Relação do menor com o cliente responsável, ex.: filha, filho. Padrão: filha(o).' },
     descricao: { type: 'string', description: 'Descrição curta do atendimento/equipamento' },
     defeito: { type: 'string' },
     observacoes: { type: 'string' },
@@ -111,7 +114,7 @@ export const toolDefinitions = [
         required: ['servico_id'],
       },
     },
-  }, ['descricao', 'servicos']),
+  }, ['menor', 'descricao', 'servicos']),
   fn('adicionar_anotacao', 'Propõe adicionar uma anotação (informação extra) a um atendimento (OS). NÃO executa: pede confirmação ao usuário.', {
     os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
     texto: { type: 'string', description: 'Texto da anotação, curto e fiel ao que a usuária disse' },
@@ -349,6 +352,15 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     const clienteId = temId ? parseId(args.cliente_id, 'cliente_id') : null;
     const clienteNovo = novo ? await lerClienteNovo(args.cliente_novo) : null;
     const dataAtendimento = parseDataISO(args.data_atendimento, 'data_atendimento');
+    if (typeof args.menor !== 'boolean') {
+      throw new ValidationError('Informe "menor": true se quem é atendido é menor de idade (bebê, criança) ou false se for adulto. Se não ficou claro, pergunte à usuária.');
+    }
+    const menor = args.menor;
+    const nomeMenor = menor ? parseTexto(args.nome_menor, 'nome_menor', { max: 255 }) : '';
+    if (menor && (nomeMenor.length < 2 || !/\p{L}{2}/u.test(nomeMenor))) {
+      throw new ValidationError('Atendimento de menor exige o nome do menor (nome_menor) e o nome da mãe/responsável (o cliente). Pergunte à usuária o que faltar.');
+    }
+    const parentesco = menor ? parseTexto(args.parentesco, 'parentesco', { max: 45 }) || 'filha(o)' : '';
     const descricao = parseTexto(args.descricao, 'descricao', { max: 500, obrigatorio: true });
     const defeito = parseTexto(args.defeito, 'defeito', { max: 1000 });
     const observacoes = parseTexto(args.observacoes, 'observacoes', { max: 1000 });
@@ -391,6 +403,18 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     const totalCents = itens.reduce((t, i) => t + i.quantidade * i.precoCents, 0);
     const clienteNome = cliente.nomeCliente || `Cliente #${clienteId}`;
 
+    // Menor: o cliente é a mãe/responsável; o menor é um dependente dela (já cadastrado ou novo).
+    let dependenteId = null;
+    let dependenteNovo = null;
+    if (menor) {
+      if (!clienteNome || /^Cliente #\d+$/.test(clienteNome)) {
+        throw new ValidationError('Atendimento de menor exige o nome da mãe/responsável. Pergunte à usuária.');
+      }
+      const existentes = novo ? [] : await mapos.listarDependentes(clienteId);
+      const igual = existentes.find((d) => semAcento(d.nome ?? '') === semAcento(nomeMenor));
+      if (igual) dependenteId = Number(igual.id);
+      else dependenteNovo = { nome: nomeMenor, parentesco };
+    }
     const brutos = args.recebimentos ?? [];
     if (!Array.isArray(brutos) || brutos.length > MAX_SERVICOS) throw new ValidationError('recebimentos deve ser uma lista pequena.');
     const recebimentos = brutos.map((r, i) => {
@@ -411,7 +435,14 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     const linhas = [
       'Confirma registrar este atendimento (OS)?',
       '',
-      ...(novo ? linhasCliente(clienteNovo) : [`Cliente: ${clienteNome} (#${clienteId})`]),
+      ...(menor
+        ? [
+            ...(novo ? linhasCliente(clienteNovo).map((l, i) => (i === 0 ? `Mãe/responsável NOVA (será cadastrada): ${clienteNovo.nomeCliente}` : l)) : [`Mãe/responsável: ${clienteNome} (#${clienteId})`]),
+            `Bebê/criança atendida: ${nomeMenor}${dependenteNovo ? ` (novo cadastro, ${parentesco})` : ''}`,
+          ]
+        : novo
+          ? linhasCliente(clienteNovo)
+          : [`Cliente: ${clienteNome} (#${clienteId})`]),
       ...(dataAtendimento ? [`Data do atendimento: ${isoToBR(dataAtendimento)}`] : []),
       `Descrição: ${descricao}`,
     ];
@@ -432,7 +463,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     return criar(
       ctx,
       'criar_os',
-      { clienteId, clienteNovo, clienteNome, dataAtendimento, descricao, defeito, observacoes, itens, totalCents, recebimentos },
+      { clienteId, clienteNovo, clienteNome, dependenteId, dependenteNovo, dataAtendimento, descricao, defeito, observacoes, itens, totalCents, recebimentos },
       linhas,
     );
   }

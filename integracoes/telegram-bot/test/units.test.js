@@ -148,7 +148,7 @@ test('falha da API Map-OS numa leitura: mensagem curta ao usuário', async () =>
 });
 
 test('depois da confirmação o modelo recebe o resultado real como aviso do sistema', async () => {
-  const s = setup({ llmSteps: [toolCall('criar_os', { cliente_id: 12, descricao: 'x', servicos: [{ servico_id: 5 }] }), finalText('ok'), finalText('certo')] });
+  const s = setup({ llmSteps: [toolCall('criar_os', { menor: false, cliente_id: 12, descricao: 'x', servicos: [{ servico_id: 5 }] }), finalText('ok'), finalText('certo')] });
   await s.bot.handleUpdate(msgUpdate(RAFAELA, 'atendi'));
   const ok = s.telegram.sent[0].replyMarkup.inline_keyboard[0][0].callback_data;
   await s.bot.handleUpdate(cbUpdate(RAFAELA, ok));

@@ -37,10 +37,23 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
       clienteId = r.id;
       avisoCliente.push(`Cliente ${p.clienteNome} cadastrado (#${clienteId}).`);
     }
+    let dependenteId = p.dependenteId ?? null;
+    if (p.dependenteNovo) {
+      try {
+        const d = await mapos.criarDependente(clienteId, p.dependenteNovo);
+        dependenteId = d.id ?? null;
+        if (!dependenteId) throw new ApiError('O Map-OS respondeu sem o número do dependente.');
+        avisoCliente.push(`Cadastrado(a): ${p.dependenteNovo.nome} (dependente de ${p.clienteNome}).`);
+      } catch (e) {
+        const motivo = e instanceof ApiError ? (e.kind === 'network' || e.status >= 500 ? INCERTO : e.message) : 'erro inesperado';
+        return { text: `❌ Não consegui cadastrar ${p.dependenteNovo.nome} como dependente: ${motivo}\n${avisoCliente[0] ?? 'Nada foi registrado.'}\nA OS não foi criada.` };
+      }
+    }
     let os;
     try {
       const body = {
         clientes_id: clienteId,
+        ...(dependenteId ? { dependente_id: dependenteId } : {}),
         usuarios_id: await mapos.getTecnicoId(),
         dataInicial: hoje,
         dataFinal: hoje,
