@@ -14,6 +14,7 @@ import {
   parsePreco,
   parseQuantidade,
   parseTexto,
+  semAcento,
 } from './validate.js';
 
 export const AGUARDANDO_CONFIRMACAO = 'aguardando confirmação do usuário';
@@ -22,6 +23,20 @@ const MAX_DIAS_AGENDA = 366;
 const MAX_AGENDA_EXIBIDA = 50;
 const MAX_ATENDIMENTOS_EXIBIDOS = 15;
 const ATENDIMENTOS_POR_PAGINA = 30;
+
+const CAMPOS_CLIENTE = {
+  documento: { type: 'string', description: 'CPF ou CNPJ, só se informado' },
+  celular: { type: 'string' },
+  telefone: { type: 'string' },
+  email: { type: 'string' },
+  rua: { type: 'string' },
+  numero: { type: 'string' },
+  complemento: { type: 'string' },
+  bairro: { type: 'string' },
+  cidade: { type: 'string' },
+  estado: { type: 'string', description: 'UF, ex.: PR' },
+  cep: { type: 'string' },
+};
 
 const fn = (name, description, properties, required = []) => ({
   type: 'function',
@@ -53,8 +68,32 @@ export const toolDefinitions = [
   fn('ver_recebimentos', 'Mostra total, já recebido, saldo e histórico de recebimentos de um atendimento (OS).', {
     os_id: { type: 'integer', description: 'id da OS (idOs retornado por listar_atendimentos)' },
   }, ['os_id']),
-  fn('criar_os', 'Propõe o registro de um atendimento (OS) com serviços. NÃO executa: pede confirmação ao usuário.', {
-    cliente_id: { type: 'integer', description: 'id retornado por buscar_clientes' },
+  fn('criar_cliente', 'Propõe cadastrar um cliente novo (só o nome é obrigatório). NÃO executa: pede confirmação ao usuário. Use só depois de buscar_clientes não achar a pessoa.', {
+    nome: { type: 'string', description: 'Nome completo do cliente' },
+    ...CAMPOS_CLIENTE,
+  }, ['nome']),
+  fn('criar_os', 'Propõe o registro de um atendimento (OS) com serviços, opcionalmente cadastrando o cliente novo e registrando recebimentos já feitos, tudo numa única confirmação. NÃO executa: pede confirmação ao usuário.', {
+    cliente_id: { type: 'integer', description: 'id retornado por buscar_clientes; omita se for cliente novo (use cliente_novo)' },
+    cliente_novo: {
+      type: 'object',
+      description: 'Cliente a cadastrar junto, quando buscar_clientes não achou. Só "nome" é obrigatório.',
+      properties: { nome: { type: 'string' }, ...CAMPOS_CLIENTE },
+      required: ['nome'],
+    },
+    data_atendimento: { type: 'string', description: 'YYYY-MM-DD do atendimento; omita para hoje' },
+    recebimentos: {
+      type: 'array',
+      description: 'Pagamentos já recebidos desse atendimento (sinal, saldo...). A soma não pode passar do total.',
+      items: {
+        type: 'object',
+        properties: {
+          valor: { type: 'number', description: 'Valor recebido em reais' },
+          forma_pgto: { type: 'string', enum: FORMAS_RECEBIMENTO },
+          data_pagamento: { type: 'string', description: 'YYYY-MM-DD; omita para hoje' },
+        },
+        required: ['valor', 'forma_pgto'],
+      },
+    },
     descricao: { type: 'string', description: 'Descrição curta do atendimento/equipamento' },
     defeito: { type: 'string' },
     observacoes: { type: 'string' },
@@ -71,7 +110,7 @@ export const toolDefinitions = [
         required: ['servico_id'],
       },
     },
-  }, ['cliente_id', 'descricao', 'servicos']),
+  }, ['descricao', 'servicos']),
   fn('registrar_recebimento', 'Propõe registrar um pagamento recebido de um atendimento (OS). NÃO executa: pede confirmação ao usuário.', {
     os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
     valor: { type: 'number', description: 'Valor recebido em reais (ex.: 180 ou 180.50)' },
@@ -238,9 +277,49 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     });
   }
 
+  /** Valida os campos de um cliente novo e garante que não existe outro com o mesmo nome. */
+  async function lerClienteNovo(c) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) throw new ValidationError('cliente_novo deve ser um objeto com "nome".');
+    const nomeCliente = parseTexto(c.nome, 'nome', { max: 100, obrigatorio: true });
+    const cliente = { nomeCliente };
+    for (const [campo, max] of [['documento', 20], ['celular', 20], ['telefone', 20], ['email', 100], ['rua', 70], ['numero', 15], ['complemento', 70], ['bairro', 45], ['cidade', 45], ['estado', 2], ['cep', 9]]) {
+      const v = parseTexto(c[campo], campo, { max });
+      if (v) cliente[campo] = v;
+    }
+    const existentes = await mapos.buscarClientes(nomeCliente);
+    const igual = existentes.find((x) => semAcento(x.nomeCliente ?? '') === semAcento(nomeCliente));
+    if (igual) {
+      throw new ValidationError(
+        `Já existe um cliente chamado "${igual.nomeCliente}" (#${igual.idClientes}). Pergunte à usuária se é a mesma pessoa; se for, use cliente_id ${igual.idClientes}.`,
+      );
+    }
+    return cliente;
+  }
+
+  function linhasCliente(c) {
+    const linhas = [`Cliente NOVO (será cadastrado): ${c.nomeCliente}`];
+    if (c.documento) linhas.push(`Documento: ${c.documento}`);
+    const contato = [c.celular, c.telefone, c.email].filter(Boolean).join(' · ');
+    if (contato) linhas.push(`Contato: ${contato}`);
+    const end = [[c.rua, c.numero].filter(Boolean).join(', '), c.complemento, c.bairro, [c.cidade, c.estado].filter(Boolean).join('/'), c.cep && `CEP ${c.cep}`].filter(Boolean).join(' - ');
+    if (end) linhas.push(`Endereço: ${end}`);
+    return linhas;
+  }
+
+  async function prepararCriarCliente(args, ctx) {
+    const cliente = await lerClienteNovo({ ...args });
+    const linhas = ['Confirma cadastrar este cliente?', '', ...linhasCliente(cliente)];
+    return criar(ctx, 'criar_cliente', { cliente }, linhas);
+  }
+
   // Valida e confere tudo na API; o texto de confirmação sai só de dados reais.
   async function prepararCriarOs(args, ctx) {
-    const clienteId = parseId(args.cliente_id, 'cliente_id');
+    const novo = args.cliente_novo !== undefined && args.cliente_novo !== null;
+    const temId = args.cliente_id !== undefined && args.cliente_id !== null;
+    if (novo === temId) throw new ValidationError('Informe cliente_id (cliente existente) OU cliente_novo (para cadastrar), não os dois nem nenhum.');
+    const clienteId = temId ? parseId(args.cliente_id, 'cliente_id') : null;
+    const clienteNovo = novo ? await lerClienteNovo(args.cliente_novo) : null;
+    const dataAtendimento = parseDataISO(args.data_atendimento, 'data_atendimento');
     const descricao = parseTexto(args.descricao, 'descricao', { max: 500, obrigatorio: true });
     const defeito = parseTexto(args.defeito, 'defeito', { max: 1000 });
     const observacoes = parseTexto(args.observacoes, 'observacoes', { max: 1000 });
@@ -256,7 +335,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
       };
     });
 
-    const cliente = await mapos.getCliente(clienteId);
+    const cliente = novo ? { nomeCliente: clienteNovo.nomeCliente } : await mapos.getCliente(clienteId);
     if (!cliente) throw new ValidationError(`Cliente #${clienteId} não encontrado. Busque o cliente de novo.`);
 
     const catalogo = new Map();
@@ -283,10 +362,28 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     const totalCents = itens.reduce((t, i) => t + i.quantidade * i.precoCents, 0);
     const clienteNome = cliente.nomeCliente || `Cliente #${clienteId}`;
 
+    const brutos = args.recebimentos ?? [];
+    if (!Array.isArray(brutos) || brutos.length > MAX_SERVICOS) throw new ValidationError('recebimentos deve ser uma lista pequena.');
+    const recebimentos = brutos.map((r, i) => {
+      if (!r || typeof r !== 'object') throw new ValidationError(`recebimentos[${i}] inválido.`);
+      return {
+        valorCents: parsePreco(r.valor),
+        forma: normalizarFormaRecebimento(r.forma_pgto),
+        dataPagamento: parseDataPagamento(r.data_pagamento, hoje()),
+      };
+    });
+    const recebidoCents = recebimentos.reduce((t, r) => t + r.valorCents, 0);
+    if (recebimentos.length && recebidoCents > totalCents) {
+      throw new ValidationError(
+        `Os recebimentos somam ${formatCents(recebidoCents)}, mais que o total dos serviços (${formatCents(totalCents)}). Confirme os valores com a usuária.`,
+      );
+    }
+
     const linhas = [
       'Confirma registrar este atendimento (OS)?',
       '',
-      `Cliente: ${clienteNome} (#${clienteId})`,
+      ...(novo ? linhasCliente(clienteNovo) : [`Cliente: ${clienteNome} (#${clienteId})`]),
+      ...(dataAtendimento ? [`Data do atendimento: ${isoToBR(dataAtendimento)}`] : []),
       `Descrição: ${descricao}`,
     ];
     if (defeito) linhas.push(`Defeito: ${defeito}`);
@@ -297,8 +394,18 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
       linhas.push(`- ${i.nome}: ${i.quantidade} × ${formatCents(i.precoCents)} = ${formatCents(i.quantidade * i.precoCents)}`);
     }
     linhas.push(`Total: ${formatCents(totalCents)}`);
+    if (recebimentos.length) {
+      linhas.push('Recebimentos a registrar:');
+      for (const r of recebimentos) linhas.push(`- ${formatCents(r.valorCents)} (${r.forma}, ${isoToBR(r.dataPagamento)})`);
+      linhas.push(`Saldo restante: ${formatCents(totalCents - recebidoCents)}`);
+    }
 
-    return criar(ctx, 'criar_os', { clienteId, clienteNome, descricao, defeito, observacoes, itens, totalCents }, linhas);
+    return criar(
+      ctx,
+      'criar_os',
+      { clienteId, clienteNovo, clienteNome, dataAtendimento, descricao, defeito, observacoes, itens, totalCents, recebimentos },
+      linhas,
+    );
   }
 
   async function prepararRecebimento(args, ctx) {
@@ -417,6 +524,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     ver_recebimentos: async (a) => ({ content: await verRecebimentos(a) }),
     registrar_recebimento: prepararRecebimento,
     criar_os: prepararCriarOs,
+    criar_cliente: prepararCriarCliente,
     baixar_lancamento: prepararBaixa,
   };
 

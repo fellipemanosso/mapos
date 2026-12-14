@@ -206,6 +206,10 @@ export function createMapOsClient({
       return lista(await api('GET', '/clientes', { query: { search, perPage } }));
     },
     getCliente: (id) => porId(`/clientes/${id}`),
+    /** Cadastra um cliente (POST /clientes). Uma única tentativa, sem retry. */
+    async criarCliente(body) {
+      return (await api('POST', '/clientes', { body })).result ?? {};
+    },
 
     async buscarServicos(search, perPage = 10) {
       return lista(await api('GET', '/servicos', { query: { search, perPage } }));

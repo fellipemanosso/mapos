@@ -30,7 +30,7 @@ export const MAX_QUANTIDADE = 1000;
 export const MAX_SERVICOS = 20;
 export const MAX_DIAS_RETROATIVO = 366;
 
-const semAcento = (s) =>
+export const semAcento = (s) =>
   String(s)
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
