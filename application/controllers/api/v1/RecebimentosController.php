@@ -75,6 +75,51 @@ class RecebimentosController extends REST_Controller
         ], REST_Controller::HTTP_CREATED);
     }
 
+    /**
+     * Estorna um recebimento do atendimento, como "Estornar" na tela: o registro fica no histórico
+     * com o valor original e o saldo é recalculado. Estornar de novo responde 409.
+     */
+    public function estorno_post($id, $lancamentoId)
+    {
+        $this->exigirPermissoes(['eOs', 'eLancamento'], 'estornar recebimentos (é preciso editar OS e lançamentos)');
+        $os = $this->atendimento($id);
+
+        $pagamento = null;
+        if (ctype_digit((string) $lancamentoId)) {
+            foreach ($this->recebimentos_model->historico((int) $os->idOs) as $linha) {
+                if ((int) $linha->idLancamentos === (int) $lancamentoId) {
+                    $pagamento = $linha;
+                    break;
+                }
+            }
+        }
+        if (! $pagamento) {
+            $this->response(['status' => false, 'message' => 'Recebimento não encontrado neste atendimento.'], REST_Controller::HTTP_NOT_FOUND);
+        }
+        if ($pagamento->estornado_em !== null) {
+            $this->response(['status' => false, 'message' => 'Este recebimento já foi estornado.'], REST_Controller::HTTP_CONFLICT);
+        }
+
+        try {
+            $this->recebimentos_model->estornar((int) $os->idOs, (int) $pagamento->idLancamentos, (int) $this->logged_user()->usuario->idUsuarios);
+        } catch (DomainException $e) {
+            $this->response([
+                'status' => false,
+                'message' => $e->getMessage(),
+            ], REST_Controller::HTTP_CONFLICT);
+
+            return;
+        }
+
+        $this->log_app('Estornou o recebimento #' . (int) $pagamento->idLancamentos . ' do atendimento #' . (int) $os->idOs . ' pela API.');
+
+        $this->response([
+            'status' => true,
+            'message' => 'Recebimento estornado. O saldo foi recalculado.',
+            'result' => $this->estado($this->atendimento($id)),
+        ], REST_Controller::HTTP_OK);
+    }
+
     protected function corpo(): array
     {
         $corpo = json_decode((string) file_get_contents('php://input'), true);

@@ -53,6 +53,12 @@ Permissões `eOs` **e** `aLancamento`. Corpo JSON:
 
 Respostas: `201` com o estado do atendimento depois do recebimento; `400` com `message` e `errors` por campo; `403` sem permissão; `404` OS inexistente; `409` regra de negócio (valor acima do saldo, atendimento cancelado ou do fluxo anterior). O recebimento segue as mesmas regras da tela: o primeiro recebimento confirma o orçamento, o saldo vira um lançamento pendente e uma quitação o remove.
 
+## `POST /api/v1/os/{id}/recebimentos/{lancamentoId}/estorno`
+
+Permissões `eOs` **e** `eLancamento`, as mesmas do botão "Estornar" da tela. `lancamentoId` é o `id` de um item do `historico` de `GET /os/{id}/recebimentos`. Sem corpo. O registro continua no histórico com o valor original e `estornado: true`; o saldo é recalculado (sem recebimentos ativos, o orçamento volta a ficar aberto para edição).
+
+Respostas: `200` com o estado do atendimento depois do estorno (mesmo formato do `GET`); `403` sem permissão; `404` OS inexistente, recebimento inexistente ou de outro atendimento; `409` recebimento já estornado ou atendimento cancelado.
+
 ## Mudar o status
 
 `POST /api/v1/os/{id}/status`, permissão `eOs`. Corpo JSON: `{"status": "Finalizado"}`. Aceita Aberto, Aprovado, Em Andamento, Aguardando Peças e Finalizado (sem diferenciar maiúsculas). Só o status muda: itens, valores e pagamentos não são tocados, então vale também para atendimento com valores confirmados. A mudança entra no histórico de status.

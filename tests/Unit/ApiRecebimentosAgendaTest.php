@@ -321,6 +321,95 @@ final class ApiRecebimentosAgendaTest extends MaposTestCase
         $this->assertSame(404, $this->receber($controller, 99, ['valor' => '10.00', 'forma' => 'Pix'])['code']);
     }
 
+    private function estornar(object $controller, int $os, int $lancamento): array
+    {
+        return $this->chamar($controller, 'estorno_post', [$os, $lancamento]);
+    }
+
+    /** @return array{recebido: int, estornados: int} */
+    private function situacao(int $os): array
+    {
+        return [
+            'recebido' => $this->recebimentos()->recebimentos_model->recebido($os),
+            'estornados' => $this->db->where('estornado_em IS NOT NULL', null, false)->count_all_results('lancamentos'),
+        ];
+    }
+
+    public function testEstornoRecalculaTotaisEMarcaOHistorico(): void
+    {
+        $controller = $this->recebimentos();
+        $sinal = $this->receber($controller, 1, ['valor' => '50.00', 'forma' => 'Pix', 'data' => '2026-12-10']);
+        $parcial = $this->receber($controller, 1, ['valor' => '100.00', 'forma' => 'Dinheiro']);
+        $idSinal = $sinal['data']['result']['historico'][0]['id'];
+        $this->assertSame('80.00', $parcial['data']['result']['saldo']);
+
+        $resposta = $this->estornar($controller, 1, $idSinal);
+
+        $this->assertSame(200, $resposta['code']);
+        $this->assertSame('230.00', $resposta['data']['result']['total']);
+        $this->assertSame('100.00', $resposta['data']['result']['recebido']);
+        $this->assertSame('130.00', $resposta['data']['result']['saldo']);
+        $estornado = array_values(array_filter($resposta['data']['result']['historico'], static fn ($h) => $h['id'] === $idSinal))[0];
+        $this->assertTrue($estornado['estornado']);
+        $this->assertEquals(50, (float) $estornado['valor'], 'o valor original fica no histórico');
+        $saldo = $this->db->where('atendimento_id', 1)->where('recebimento_tipo', 'saldo')->get('lancamentos')->row();
+        $this->assertEquals(130, (float) $saldo->valor);
+
+        $idParcial = $parcial['data']['result']['historico'][0]['id'];
+        $ultimo = $this->estornar($controller, 1, $idParcial);
+        $this->assertSame('0.00', $ultimo['data']['result']['recebido']);
+        $this->assertSame('230.00', $ultimo['data']['result']['saldo']);
+        $os = $this->db->where('idOs', 1)->get('os')->row();
+        $this->assertSame(0, (int) $os->financeiro_confirmado);
+        $this->assertSame(0, $this->db->where('recebimento_tipo', 'saldo')->count_all_results('lancamentos'));
+    }
+
+    public function testEstornoSemPermissaoDeEdicaoOuDeLancamentoNaoAltera(): void
+    {
+        $controller = $this->recebimentos();
+        $id = $this->receber($controller, 1, ['valor' => '50.00', 'forma' => 'Pix'])['data']['result']['historico'][0]['id'];
+
+        foreach (['eOs', 'eLancamento'] as $negada) {
+            $this->permission->negadas = [$negada];
+            $this->assertSame(403, $this->estornar($controller, 1, $id)['code'], $negada);
+        }
+        $this->assertSame(['recebido' => 5000, 'estornados' => 0], $this->situacao(1));
+    }
+
+    public function testEstornoDeRecebimentoDeOutraOsOuInexistenteDa404(): void
+    {
+        $controller = $this->recebimentos();
+        $id = $this->receber($controller, 1, ['valor' => '50.00', 'forma' => 'Pix'])['data']['result']['historico'][0]['id'];
+        $saldo = (int) $this->db->where('recebimento_tipo', 'saldo')->get('lancamentos')->row()->idLancamentos;
+
+        $this->assertSame(404, $this->estornar($controller, 3, $id)['code'], 'recebimento de outra OS');
+        $this->assertSame(404, $this->estornar($controller, 1, $saldo)['code'], 'lançamento de saldo não é recebimento');
+        $this->assertSame(404, $this->estornar($controller, 1, 999)['code']);
+        $this->assertSame(404, $this->estornar($controller, 99, $id)['code']);
+        $this->assertSame(['recebido' => 5000, 'estornados' => 0], $this->situacao(1));
+    }
+
+    public function testEstornoRepetidoOuEmOsCanceladaDa409SemAlterar(): void
+    {
+        $controller = $this->recebimentos();
+        $id = $this->receber($controller, 1, ['valor' => '50.00', 'forma' => 'Pix'])['data']['result']['historico'][0]['id'];
+        $this->assertSame(200, $this->estornar($controller, 1, $id)['code']);
+        $observacoes = $this->db->where('idLancamentos', $id)->get('lancamentos')->row()->observacoes;
+
+        $repetido = $this->estornar($controller, 1, $id);
+        $this->assertSame(409, $repetido['code']);
+        $this->assertStringContainsString('já foi estornado', $repetido['data']['message']);
+        $this->assertSame($observacoes, $this->db->where('idLancamentos', $id)->get('lancamentos')->row()->observacoes);
+
+        $this->db->insert('lancamentos', [
+            'atendimento_id' => 2, 'recebimento_tipo' => 'sinal', 'recebimento_valor' => '10.00', 'valor' => '10.00',
+            'tipo' => 'receita', 'clientes_id' => 2, 'cliente_fornecedor' => 'João Lima', 'baixado' => 1,
+        ]);
+        $cancelada = $this->estornar($controller, 2, (int) $this->db->insert_id());
+        $this->assertSame(409, $cancelada['code']);
+        $this->assertSame(['recebido' => 1000, 'estornados' => 1], $this->situacao(2));
+    }
+
     public function testAgendaListaASemanaPadraoSemCanceladasNemDeOsCanceladas(): void
     {
         $controller = $this->agenda();
