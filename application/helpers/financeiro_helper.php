@@ -540,3 +540,81 @@ if (! function_exists('cobrancaGatewayValido')) {
         return false;
     }
 }
+
+if (! function_exists('financeiroBaixaDoPayload')) {
+    /**
+     * Valida o corpo da baixa de um lançamento pela API: forma de pagamento da
+     * lista, data de pagamento (padrão: hoje; nunca futura, e só hoje com o
+     * controle de baixa ligado) e, se vier, o valor líquido que quem baixa
+     * conferiu (o servidor recusa a baixa se o lançamento tiver outro valor).
+     *
+     * $contexto: hoje (AAAA-MM-DD) e controle_baixa (config).
+     *
+     * @param  array<string, mixed>  $entrada
+     * @param  array{hoje: string, controle_baixa?: bool}  $contexto
+     * @return array{0: array{forma_pgto: string, data_pagamento: string, valor: string|null}, 1: array<string, string>}  [dados, erros]
+     */
+    function financeiroBaixaDoPayload(array $entrada, array $contexto): array
+    {
+        $texto = static fn (string $campo): string => is_scalar($entrada[$campo] ?? null) ? trim((string) $entrada[$campo]) : '';
+        $erros = [];
+
+        $forma = $texto('forma_pgto');
+        if ($forma === '' || ! in_array($forma, FINANCEIRO_FORMAS_PAGAMENTO, true)) {
+            $erros['forma_pgto'] = 'Escolha a forma de pagamento: ' . implode(', ', FINANCEIRO_FORMAS_PAGAMENTO) . '.';
+        }
+
+        $pagamento = $contexto['hoje'];
+        if ($texto('data_pagamento') !== '') {
+            $pagamento = dataIsoParaYmd($texto('data_pagamento'));
+            if ($pagamento === null) {
+                $erros['data_pagamento'] = 'Informe a data do pagamento como AAAA-MM-DD.';
+                $pagamento = $contexto['hoje'];
+            } elseif ($pagamento > $contexto['hoje']) {
+                $erros['data_pagamento'] = 'O pagamento não pode ter data futura.';
+            } elseif (! empty($contexto['controle_baixa']) && $pagamento !== $contexto['hoje']) {
+                $erros['data_pagamento'] = 'A baixa só pode ser feita com a data de hoje (controle de baixa ligado em Configurações).';
+            }
+        }
+
+        $valor = null;
+        if ($texto('valor') !== '') {
+            $valor = valorDecimal($texto('valor'));
+            if ($valor === null || financeiroCentavos($valor) <= 0) {
+                $erros['valor'] = 'Informe o valor líquido do lançamento maior que zero, como 300.00.';
+                $valor = null;
+            }
+        }
+
+        return [['forma_pgto' => $forma, 'data_pagamento' => $pagamento, 'valor' => $valor], $erros];
+    }
+}
+
+if (! function_exists('financeiroLancamentoParaApi')) {
+    /**
+     * Lançamento no formato da API de lançamentos: só o que o operador precisa
+     * (sem o usuário que o alterou por último), com o valor líquido calculado.
+     *
+     * @param  object|array<string, mixed>  $lancamento
+     * @return array<string, mixed>
+     */
+    function financeiroLancamentoParaApi($lancamento): array
+    {
+        $campo = static fn (string $nome) => is_array($lancamento) ? ($lancamento[$nome] ?? null) : ($lancamento->{$nome} ?? null);
+        $atendimento = (int) $campo('atendimento_id');
+
+        return [
+            'id' => (int) $campo('idLancamentos'),
+            'tipo' => (string) $campo('tipo'),
+            'descricao' => (string) $campo('descricao'),
+            'cliente_fornecedor' => (string) $campo('cliente_fornecedor'),
+            'valor_liquido' => number_format(financeiroLiquido($lancamento), 2, '.', ''),
+            'data_vencimento' => $campo('data_vencimento') !== null ? substr((string) $campo('data_vencimento'), 0, 10) : null,
+            'baixado' => (int) $campo('baixado') === 1 ? 1 : 0,
+            'data_pagamento' => $campo('data_pagamento') !== null ? substr((string) $campo('data_pagamento'), 0, 10) : null,
+            'forma_pgto' => $campo('forma_pgto'),
+            'vinculado_a_atendimento' => $atendimento > 0,
+            'atendimento_id' => $atendimento > 0 ? $atendimento : null,
+        ];
+    }
+}

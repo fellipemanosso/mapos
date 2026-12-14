@@ -309,6 +309,46 @@ class Financeiro_model extends CI_Model
         return true;
     }
 
+    /**
+     * Baixa (marca como pago) um lançamento pendente. Os erros saem como
+     * DomainException com o código HTTP que a API devolve: 404 (não existe) e
+     * 409 (já baixado, gerenciado em Orçamento e recebimentos, ou valor
+     * diferente do conferido por quem baixa). O UPDATE só acerta uma linha
+     * ainda pendente, então duas baixas simultâneas não passam as duas.
+     *
+     * @param  string|null  $valorEsperado  líquido conferido ("300.00"), ou null para não conferir
+     */
+    public function baixar(int $id, string $dataPagamento, string $forma, ?int $usuario, ?string $valorEsperado = null): object
+    {
+        $lancamento = $this->getLancamento($id);
+        if (! $lancamento) {
+            throw new DomainException('Lançamento não encontrado.', 404);
+        }
+        if ($this->vinculadoARecebimento($id)) {
+            throw new DomainException('O lançamento #' . $id . ' é gerenciado em Orçamento e recebimentos do atendimento #' . (int) $lancamento->atendimento_id . ': registre o recebimento por lá.', 409);
+        }
+        if ((int) $lancamento->baixado === 1) {
+            throw new DomainException('O lançamento #' . $id . ' já está baixado.', 409);
+        }
+        if ($valorEsperado !== null && financeiroCentavos($valorEsperado) !== financeiroCentavos((string) financeiroLiquido($lancamento))) {
+            throw new DomainException('O valor do lançamento #' . $id . ' é R$ ' . number_format(financeiroLiquido($lancamento), 2, ',', '.') . ', diferente do informado.', 409);
+        }
+
+        $this->db->group_start()->where('baixado', 0)->or_where('baixado IS NULL', null, false)->group_end()
+            ->where('idLancamentos', $id)
+            ->update('lancamentos', [
+                'baixado' => 1,
+                'data_pagamento' => $dataPagamento,
+                'forma_pgto' => $forma,
+                'usuarios_id' => $usuario,
+            ]);
+        if ($this->db->affected_rows() !== 1) {
+            throw new DomainException('O lançamento #' . $id . ' já está baixado.', 409);
+        }
+
+        return $this->getLancamento($id);
+    }
+
     /** Atualiza o lançamento (linha existente) e devolve se deu certo. */
     public function atualizar(int $id, array $dados): bool
     {
