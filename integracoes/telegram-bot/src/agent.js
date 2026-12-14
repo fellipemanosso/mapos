@@ -17,8 +17,25 @@ export function createAgent({ llm, tools, memory, log = silentLogger, now = Date
     if (!args || typeof args !== 'object' || Array.isArray(args)) {
       return JSON.stringify({ erro: 'argumentos devem ser um objeto' });
     }
+    const inicio = now();
     const out = await tools.execute(call.function?.name, args, ctx);
     if (out.confirmation) confirmations.push(out.confirmation);
+    // Só metadados: nome da ferramenta, resultado e duração; nunca argumentos nem conteúdo.
+    let erro;
+    try {
+      const parsed = JSON.parse(out.content);
+      if (parsed && typeof parsed === 'object' && typeof parsed.erro === 'string') erro = parsed.erro;
+    } catch {
+      // conteúdo não-JSON: tratado como sucesso
+    }
+    log.info('ferramenta executada', {
+      chatId: ctx.chatId,
+      userId: ctx.userId,
+      ferramenta: call.function?.name,
+      resultado: out.confirmation ? 'aguardando_confirmacao' : erro ? 'erro' : 'ok',
+      ...(erro ? { erro: erro.slice(0, 200) } : {}),
+      ms: now() - inicio,
+    });
     return out.content;
   }
 
@@ -33,6 +50,8 @@ export function createAgent({ llm, tools, memory, log = silentLogger, now = Date
       history.push({ role: 'user', content: text });
       const confirmations = [];
       const ctx = { chatId, userId };
+      const inicioTurno = now();
+      log.info('mensagem recebida', { chatId, userId, caracteres: text.length });
 
       try {
         for (let i = 0; i < maxIterations; i++) {
@@ -44,6 +63,7 @@ export function createAgent({ llm, tools, memory, log = silentLogger, now = Date
             const reply = typeof msg.content === 'string' ? msg.content.trim() : '';
             history.push({ role: 'assistant', content: reply });
             memory.trim(chatId);
+            log.info('resposta enviada', { chatId, userId, iteracoes: i + 1, confirmacoes: confirmations.length, ms: now() - inicioTurno });
             return { text: reply || RESPOSTA_VAZIA, confirmations };
           }
 
@@ -52,6 +72,7 @@ export function createAgent({ llm, tools, memory, log = silentLogger, now = Date
             history.push({ role: 'tool', tool_call_id: call.id, content: await runTool(call, ctx, confirmations) });
           }
         }
+        log.warn('limite de iterações atingido', { chatId, userId, ms: now() - inicioTurno });
         history.push({ role: 'assistant', content: LIMITE_ITERACOES });
         memory.trim(chatId);
         return { text: LIMITE_ITERACOES, confirmations };
