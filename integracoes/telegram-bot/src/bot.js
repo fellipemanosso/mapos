@@ -44,7 +44,11 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
     file: config.pendingFile || undefined,
     onError: (e) => log.warn('falha ao gravar/ler confirmações pendentes', { erro: describeError(e) }),
   });
-  const memory = createMemory({ now });
+  const memory = createMemory({
+    now,
+    file: config.historyFile || undefined,
+    onError: (e) => log.warn('falha ao gravar/ler o histórico das conversas', { erro: describeError(e) }),
+  });
   const tools = createTools({ mapos, pending, now, timeZone });
   const actions = createActions({ mapos, now, timeZone });
   const agent = createAgent({ llm, tools, memory, log, now, timeZone, maxIterations });
@@ -175,13 +179,11 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
       return;
     }
 
-    const historico = () => memory.get(chatId);
-
     if (verbo === 'no') {
       log.info('ação cancelada', { chatId, userId, tipo: r.action.kind });
       await responder('Cancelado.');
       await fecharBotoes('❌ Cancelado.');
-      historico().push({ role: 'user', content: '[Aviso do sistema] A usuária cancelou a ação pendente. Nada foi gravado.' });
+      memory.append(chatId, { role: 'user', content: '[Aviso do sistema] A usuária cancelou a ação pendente. Nada foi gravado.' });
       return;
     }
 
@@ -196,7 +198,7 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
     }
     await fecharBotoes('Confirmado.');
     await safe('envio do resultado', () => telegram.sendMessage(chatId, resultado.text));
-    historico().push({ role: 'user', content: `[Aviso do sistema] Resultado da ação confirmada: ${resultado.text}` });
+    memory.append(chatId, { role: 'user', content: `[Aviso do sistema] Resultado da ação confirmada: ${resultado.text}` });
   }
 
   return {

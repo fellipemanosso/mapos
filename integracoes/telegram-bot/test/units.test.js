@@ -68,7 +68,7 @@ test('pending: ids aleatórios, uso único, vínculo chat+usuário, expiração'
 
 // ---------- memória e laço do agente ----------
 
-test('memória: mantém as últimas 12 mensagens começando num turno do usuário e zera após 30 min', () => {
+test('memória: mantém as últimas 12 mensagens começando num turno do usuário e zera após 6 h ociosa', () => {
   const now = fakeClock();
   const m = createMemory({ now });
   const h = m.get(1);
@@ -76,11 +76,11 @@ test('memória: mantém as últimas 12 mensagens começando num turno do usuári
   m.trim(1);
   assert.ok(m.get(1).length <= 12);
   assert.equal(m.get(1)[0].role, 'user');
-  now.advance(29 * 60_000);
+  now.advance(5 * 60 * 60_000);
   assert.ok(m.get(1).length > 0);
-  now.advance(29 * 60_000); // 29 min desde o último acesso: ainda vale
+  now.advance(5 * 60 * 60_000); // 5 h desde o último acesso: ainda vale
   assert.ok(m.get(1).length > 0);
-  now.advance(31 * 60_000);
+  now.advance(6 * 60 * 60_000 + 60_000);
   assert.equal(m.get(1).length, 0);
 });
 

@@ -1,3 +1,5 @@
+import { dirname, join } from 'node:path';
+
 export class ConfigError extends Error {
   constructor(message) {
     super(message);
@@ -54,6 +56,12 @@ export function loadConfig(env = process.env) {
     else if (!allowedUserIds.has(Number(parte))) erros.push(`BOT_NOTIFY_USER_IDS: o id ${parte} não está em TELEGRAM_ALLOWED_USER_IDS`);
     else notifyUserIds.add(Number(parte));
   }
+  const adminUserIds = new Set();
+  for (const parte of get('BOT_ADMIN_USER_IDS').split(',').map((s) => s.trim()).filter(Boolean)) {
+    if (!/^\d+$/.test(parte)) erros.push(`BOT_ADMIN_USER_IDS contém um id inválido (use apenas números): "${parte}"`);
+    else if (!allowedUserIds.has(Number(parte))) erros.push(`BOT_ADMIN_USER_IDS: o id ${parte} não está em TELEGRAM_ALLOWED_USER_IDS`);
+    else adminUserIds.add(Number(parte));
+  }
   const resumoHora = get('BOT_RESUMO_HORA') || '07:30';
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(resumoHora)) erros.push('BOT_RESUMO_HORA deve ser HH:MM (ex.: 07:30)');
 
@@ -73,6 +81,8 @@ export function loadConfig(env = process.env) {
 
   if (erros.length) throw new ConfigError(erros.join('\n'));
 
+  const pendingFile = get('BOT_PENDING_FILE');
+
   return {
     telegramToken,
     allowedUserIds,
@@ -85,7 +95,10 @@ export function loadConfig(env = process.env) {
     llmModel: get('LLM_MODEL') || 'gpt-4.1-mini',
     transcribeModel: get('OPENAI_TRANSCRIBE_MODEL') || 'gpt-4o-mini-transcribe',
     timeZone,
-    pendingFile: get('BOT_PENDING_FILE'),
+    pendingFile,
+    // padrão: ao lado do arquivo de pendentes; sem nenhum dos dois, o histórico fica só em memória
+    historyFile: get('BOT_HISTORY_FILE') || (pendingFile ? join(dirname(pendingFile), 'historico.json') : ''),
+    adminUserIds,
     notifyUserIds,
     resumoHora,
     remindersFile: get('BOT_REMINDERS_FILE'),
