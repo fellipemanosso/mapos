@@ -127,3 +127,12 @@ docker run -d --restart=always --env-file .env mapos-telegram-bot
 - Use sempre **HTTPS** (o bot recusa `http://` fora de localhost), um usuário de API com o mínimo de permissões, e mantenha `.env` com permissão restrita (`chmod 600`).
 - Dados lidos do Map-OS (nomes, descrições) são entregues ao LLM como dados; a confirmação por botão é a barreira contra instruções maliciosas embutidas neles. Confira sempre o resumo antes de confirmar.
 - Só mensagens de texto são aceitas. Comandos: `/start` (ajuda) e `/limpar` (zera a conversa).
+
+## Avisos automáticos
+
+Com `BOT_NOTIFY_USER_IDS` (ids que também estão em `TELEGRAM_ALLOWED_USER_IDS`), o bot avisa sozinho:
+
+- **Resumo da agenda do dia**, às 07:30 (`BOT_RESUMO_HORA`, `HH:MM`), só quando há atendimento. Se o bot subir mais de 4 horas depois do horário, o resumo do dia é descartado.
+- **Pergunta pós-atendimento**, 2 horas depois do início de cada atendimento da agenda que tem OS: mostra total, recebido e saldo e pergunta se ela quer registrar o pagamento, adicionar alguma informação e finalizar. A resposta dela ("recebi o saldo no Pix, pediu retorno em 30 dias, finaliza") usa as ferramentas de sempre, cada uma com a sua confirmação. Não pergunta se a OS está cancelada nem se já está finalizada sem saldo, e descarta o aviso se o atendimento passou há mais de 14 horas.
+
+`BOT_REMINDERS_FILE` guarda o que já foi enviado (junto do volume do bot) para não repetir após um reinício. Vazio em `BOT_NOTIFY_USER_IDS` desliga os avisos.

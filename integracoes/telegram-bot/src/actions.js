@@ -172,6 +172,17 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
     }
   }
 
+  async function adicionarAnotacao(p) {
+    try {
+      await mapos.adicionarAnotacaoOs(p.osId, p.texto);
+      return { text: `✅ Anotação adicionada à OS #${p.osId}${p.cliente ? ` (${p.cliente})` : ''}.` };
+    } catch (e) {
+      if (e instanceof ApiError && (e.kind === 'network' || e.status >= 500)) return { text: `⚠️ Ao adicionar a anotação: ${INCERTO}` };
+      const motivo = e instanceof ApiError ? e.message : 'erro inesperado';
+      return { text: `❌ Não foi possível adicionar a anotação: ${motivo}\nNada foi alterado.` };
+    }
+  }
+
   async function atualizarStatus(p) {
     try {
       await mapos.atualizarStatusOs(p.osId, p.status);
@@ -186,6 +197,7 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
   return {
     async run(action) {
       if (action.kind === 'atualizar_status') return atualizarStatus(action.payload);
+      if (action.kind === 'adicionar_anotacao') return adicionarAnotacao(action.payload);
       if (action.kind === 'registrar_recebimento') return registrarRecebimento(action.payload, action.id);
       if (action.kind === 'criar_os') return criarOs(action.payload, action.id);
       if (action.kind === 'criar_cliente') return criarCliente(action.payload);

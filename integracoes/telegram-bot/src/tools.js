@@ -112,6 +112,10 @@ export const toolDefinitions = [
       },
     },
   }, ['descricao', 'servicos']),
+  fn('adicionar_anotacao', 'Propõe adicionar uma anotação (informação extra) a um atendimento (OS). NÃO executa: pede confirmação ao usuário.', {
+    os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
+    texto: { type: 'string', description: 'Texto da anotação, curto e fiel ao que a usuária disse' },
+  }, ['os_id', 'texto']),
   fn('atualizar_status', 'Propõe mudar o status de um atendimento (OS). Não cancela nem fatura. NÃO executa: pede confirmação ao usuário.', {
     os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
     status: { type: 'string', enum: STATUS_OS },
@@ -490,6 +494,26 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     );
   }
 
+  async function prepararAnotacao(args, ctx) {
+    const osId = parseId(args.os_id, 'os_id');
+    const texto = parseTexto(args.texto, 'texto', { max: 500, obrigatorio: true });
+    const bruto = await mapos.getRecebimentos(osId);
+    if (!bruto) throw new ValidationError(`Não encontrei o atendimento #${osId}.`);
+    const r = lerRecebimentos(bruto);
+    const status = r?.statusOs || String(bruto.status_os ?? '');
+    if (status === 'Cancelado' || status === 'Faturado' || r?.legado) {
+      throw new ValidationError(`O atendimento #${osId} está fechado (${r?.legado ? 'faturado no fluxo anterior' : status.toLowerCase()}) e não aceita anotações pelo bot. Avise que deve ser feito pelo Map-OS.`);
+    }
+    const cliente = r?.cliente || bruto.cliente || '';
+    return criar(ctx, 'adicionar_anotacao', { osId, texto, cliente }, [
+      'Confirma adicionar esta anotação?',
+      '',
+      `Cliente: ${cliente || '—'}`,
+      `Atendimento: OS #${osId}`,
+      `Anotação: ${texto}`,
+    ]);
+  }
+
   async function prepararStatus(args, ctx) {
     const osId = parseId(args.os_id, 'os_id');
     const pedido = typeof args.status === 'string' ? semAcento(args.status) : '';
@@ -579,6 +603,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     criar_os: prepararCriarOs,
     criar_cliente: prepararCriarCliente,
     atualizar_status: prepararStatus,
+    adicionar_anotacao: prepararAnotacao,
     baixar_lancamento: prepararBaixa,
   };
 

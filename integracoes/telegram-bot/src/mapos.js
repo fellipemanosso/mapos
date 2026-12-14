@@ -233,6 +233,11 @@ export function createMapOsClient({
     /** Situação de recebimentos de uma OS (GET /os/{id}/recebimentos); null se a OS não existir. */
     getRecebimentos: (osId) => porId(`/os/${osId}/recebimentos`),
 
+    /** Adiciona uma anotação à OS (POST /os/{id}/anotacoes). Uma única tentativa, sem retry. */
+    async adicionarAnotacaoOs(osId, anotacao) {
+      return (await api('POST', `/os/${osId}/anotacoes`, { body: { anotacao } })).result ?? {};
+    },
+
     /** Muda só o status da OS (POST /os/{id}/status). Uma única tentativa, sem retry. */
     async atualizarStatusOs(osId, status) {
       return (await api('POST', `/os/${osId}/status`, { body: { status } })).result ?? {};

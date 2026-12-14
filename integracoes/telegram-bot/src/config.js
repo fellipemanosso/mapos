@@ -48,6 +48,15 @@ export function loadConfig(env = process.env) {
     }
   }
 
+  const notifyUserIds = new Set();
+  for (const parte of get('BOT_NOTIFY_USER_IDS').split(',').map((s) => s.trim()).filter(Boolean)) {
+    if (!/^\d+$/.test(parte)) erros.push(`BOT_NOTIFY_USER_IDS contém um id inválido (use apenas números): "${parte}"`);
+    else if (!allowedUserIds.has(Number(parte))) erros.push(`BOT_NOTIFY_USER_IDS: o id ${parte} não está em TELEGRAM_ALLOWED_USER_IDS`);
+    else notifyUserIds.add(Number(parte));
+  }
+  const resumoHora = get('BOT_RESUMO_HORA') || '07:30';
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(resumoHora)) erros.push('BOT_RESUMO_HORA deve ser HH:MM (ex.: 07:30)');
+
   let tecnicoId = null;
   const brutoTecnico = get('MAPOS_TECNICO_ID');
   if (brutoTecnico) {
@@ -76,5 +85,8 @@ export function loadConfig(env = process.env) {
     llmModel: get('LLM_MODEL') || 'gpt-4.1-mini',
     timeZone,
     pendingFile: get('BOT_PENDING_FILE'),
+    notifyUserIds,
+    resumoHora,
+    remindersFile: get('BOT_REMINDERS_FILE'),
   };
 }

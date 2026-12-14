@@ -414,6 +414,7 @@ test('lista de ferramentas expõe as novas leituras e escrita, mantendo as antig
     'ver_recebimentos',
     'criar_cliente',
     'criar_os',
+    'adicionar_anotacao',
     'atualizar_status',
     'registrar_recebimento',
     'baixar_lancamento',

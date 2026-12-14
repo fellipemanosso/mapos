@@ -1,5 +1,6 @@
 import { ConfigError, loadConfig } from './config.js';
 import { createBot } from './bot.js';
+import { createReminders } from './lembretes.js';
 import { createLlmClient } from './llm.js';
 import { createLogger, describeError } from './log.js';
 import { createMapOsClient } from './mapos.js';
@@ -49,17 +50,24 @@ async function main() {
   const llm = createLlmClient({ baseUrl: config.llmBaseUrl, apiKey: config.llmApiKey, model: config.llmModel });
   const bot = createBot({ config, telegram, llm, mapos, log });
 
+  const lembretes = createReminders({ config, telegram, mapos, memory: bot.memory, log });
   const abort = new AbortController();
+  let relogio;
+  if (lembretes.enabled) {
+    relogio = setInterval(() => lembretes.tick(), 60_000);
+    lembretes.tick();
+  }
   const emAndamento = new Set();
   const encerrar = (sinal) => {
     if (abort.signal.aborted) return;
     log.info(`recebido ${sinal}; encerrando`);
     abort.abort();
+    if (relogio) clearInterval(relogio);
   };
   process.on('SIGINT', () => encerrar('SIGINT'));
   process.on('SIGTERM', () => encerrar('SIGTERM'));
 
-  log.info('bot iniciado', { usuariosPermitidos: config.allowedUserIds.size, modelo: config.llmModel });
+  log.info('bot iniciado', { usuariosPermitidos: config.allowedUserIds.size, modelo: config.llmModel, lembretes: lembretes.enabled });
   await runPolling({
     telegram,
     log,
