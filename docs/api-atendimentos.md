@@ -37,3 +37,9 @@ Permissões `eOs` **e** `aLancamento`. Corpo JSON:
 | `observacoes` | opcional, até 1.000 caracteres |
 
 Respostas: `201` com o estado do atendimento depois do recebimento; `400` com `message` e `errors` por campo; `403` sem permissão; `404` OS inexistente; `409` regra de negócio (valor acima do saldo, atendimento cancelado ou do fluxo anterior). O recebimento segue as mesmas regras da tela: o primeiro recebimento confirma o orçamento, o saldo vira um lançamento pendente e uma quitação o remove.
+
+## Mudar o status
+
+`POST /api/v1/os/{id}/status`, permissão `eOs`. Corpo JSON: `{"status": "Finalizado"}`. Aceita Aberto, Aprovado, Em Andamento, Aguardando Peças e Finalizado (sem diferenciar maiúsculas). Só o status muda: itens, valores e pagamentos não são tocados, então vale também para atendimento com valores confirmados. A mudança entra no histórico de status.
+
+Respostas: `200` com `status_os` e `status_anterior` (também quando o status já era esse); `400` status fora da lista (Cancelado e Faturado não são aceitos, porque mexem em estoque e faturamento); `403` sem permissão; `404` OS inexistente; `409` OS cancelada ou faturada, que não é reaberta por aqui.
