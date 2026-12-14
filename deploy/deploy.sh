@@ -79,7 +79,7 @@ done
 
 echo "[4/5] Conferindo réplicas..."
 for SERVICE in "${SERVICES[@]}"; do
-  REPLICAS="$(docker service ls --filter "name=^${SERVICE}$" --format '{{.Replicas}}')"
+  REPLICAS="$(docker service ls --filter "name=${SERVICE}" --format '{{.Name}} {{.Replicas}}' | awk -v s="$SERVICE" '$1 == s {print $2}')"
   [[ "$REPLICAS" == "1/1" ]] || die "$SERVICE está com réplicas $REPLICAS (esperado 1/1)."
 done
 

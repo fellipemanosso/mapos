@@ -80,7 +80,7 @@ echo "[3/4] Atualizando $SERVICE para $TAG..."
 docker service update --detach=false --image "$TAG" "$SERVICE"
 
 echo "[4/4] Conferindo réplicas..."
-REPLICAS="$(docker service ls --filter "name=^${SERVICE}$" --format '{{.Replicas}}')"
+REPLICAS="$(docker service ls --filter "name=${SERVICE}" --format '{{.Name}} {{.Replicas}}' | awk -v s="$SERVICE" '$1 == s {print $2}')"
 [[ "$REPLICAS" == "1/1" ]] || die "$SERVICE está com réplicas $REPLICAS (esperado 1/1)."
 
 trap - EXIT
