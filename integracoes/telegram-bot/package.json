@@ -1,0 +1,14 @@
+{
+  "name": "mapos-telegram-bot",
+  "version": "1.0.0",
+  "description": "Bot de Telegram para registrar atendimentos e baixas no Map-OS via API REST",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  }
+}
