@@ -1,7 +1,7 @@
 import { addDays, diaSemana, diffDays, isoToBR, todayISO } from './dates.js';
 import { ApiError } from './mapos.js';
 import { centsToApi, formatCents, toCents } from './money.js';
-import { formatarHistorico, lerRecebimentos } from './recebimentos.js';
+import { formatarHistorico, lerPagamento, lerRecebimentos } from './recebimentos.js';
 import {
   FORMAS_PGTO,
   FORMAS_RECEBIMENTO,
@@ -140,6 +140,10 @@ export const toolDefinitions = [
     forma_pgto: { type: 'string', enum: FORMAS_RECEBIMENTO },
     data_pagamento: { type: 'string', description: 'YYYY-MM-DD; omita para hoje' },
   }, ['os_id', 'valor', 'forma_pgto']),
+  fn('estornar_recebimento', 'Propõe estornar (desfazer) um recebimento já registrado de um atendimento (OS), só quando a usuária pede para desfazer ou corrigir um pagamento. NÃO executa: pede confirmação ao usuário.', {
+    os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
+    lancamento_id: { type: 'integer', description: 'id do recebimento no histórico de ver_recebimentos' },
+  }, ['os_id', 'lancamento_id']),
   fn('baixar_lancamento', 'Propõe dar baixa (marcar como pago) em um lançamento. NÃO executa: pede confirmação ao usuário.', {
     lancamento_id: { type: 'integer', description: 'id retornado por listar_lancamentos' },
     forma_pgto: { type: 'string', enum: FORMAS_PGTO },
@@ -584,6 +588,55 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     );
   }
 
+  async function prepararEstorno(args, ctx) {
+    const osId = parseId(args.os_id, 'os_id');
+    const lancamentoId = parseId(args.lancamento_id, 'lancamento_id');
+
+    const bruto = await mapos.getRecebimentos(osId);
+    if (!bruto) throw new ValidationError(`Não encontrei o atendimento #${osId}.`);
+    const r = lerRecebimentos(bruto);
+    if (!r) throw new ValidationError(`O Map-OS não devolveu os valores de recebimento do atendimento #${osId}.`);
+    const pagamento = lerPagamento(r.historico, lancamentoId);
+    if (!pagamento || pagamento.valorCents === null) {
+      throw new ValidationError(`O recebimento #${lancamentoId} não está no histórico do atendimento #${osId}. Confira com ver_recebimentos.`);
+    }
+    if (pagamento.estornado) throw new ValidationError(`O recebimento #${lancamentoId} do atendimento #${osId} já foi estornado. Avise a usuária; nada a fazer.`);
+    if (r.statusOs === 'Cancelado') {
+      throw new ValidationError(`O atendimento #${osId} está cancelado e o recebimento não pode ser estornado pelo bot. Avise que deve ser feito pelo Map-OS.`);
+    }
+    const cliente = r.cliente || 'Cliente não informado';
+    const recebidoDepois = r.recebidoCents - pagamento.valorCents;
+
+    const linhas = [
+      'Confirma ESTORNAR este recebimento?',
+      '',
+      `Cliente: ${cliente}`,
+      `Atendimento: OS #${osId}`,
+      `Recebimento a estornar: ${formatCents(pagamento.valorCents)} (${pagamento.forma}, ${isoToBR(pagamento.data)})`,
+      `Total do atendimento: ${formatCents(r.totalCents)}`,
+      `Recebido após o estorno: ${formatCents(recebidoDepois)}`,
+      `Saldo após o estorno: ${formatCents(Math.max(0, r.totalCents - recebidoDepois))}`,
+      'O registro continua no histórico, marcado como estornado.',
+    ];
+    return criar(
+      ctx,
+      'estornar_recebimento',
+      {
+        osId,
+        lancamentoId,
+        cliente,
+        forma: pagamento.forma,
+        data: pagamento.data,
+        valorCents: pagamento.valorCents,
+        // situação confirmada pela usuária: se mudar até o clique, nada é enviado
+        totalCents: r.totalCents,
+        recebidoCents: r.recebidoCents,
+        saldoCents: r.saldoCents,
+      },
+      linhas,
+    );
+  }
+
   async function prepararAnotacao(args, ctx) {
     const osId = parseId(args.os_id, 'os_id');
     const texto = parseTexto(args.texto, 'texto', { max: 500, obrigatorio: true });
@@ -717,6 +770,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     listar_atendimentos: async (a) => ({ content: await listarAtendimentos(a) }),
     ver_recebimentos: async (a) => ({ content: await verRecebimentos(a) }),
     registrar_recebimento: prepararRecebimento,
+    estornar_recebimento: prepararEstorno,
     criar_os: prepararCriarOs,
     criar_cliente: prepararCriarCliente,
     atualizar_status: prepararStatus,

@@ -1,7 +1,7 @@
 import { isoToBR, todayISO } from './dates.js';
 import { centsToApi, formatCents } from './money.js';
 import { ApiError } from './mapos.js';
-import { chaveIdempotencia, lerRecebimentos } from './recebimentos.js';
+import { chaveIdempotencia, lerPagamento, lerRecebimentos } from './recebimentos.js';
 
 const INCERTO = 'Não recebi resposta do Map-OS; não sei se foi registrado. Confira no sistema antes de repetir.';
 
@@ -211,6 +211,50 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
     }
   }
 
+  async function estornarRecebimento(p) {
+    const rotulo = `${formatCents(p.valorCents)} (${p.forma}, ${isoToBR(p.data)}) do atendimento #${p.osId}`;
+
+    // Releitura fresca: só envia se a situação ainda for a que a usuária confirmou.
+    let atual;
+    try {
+      atual = lerRecebimentos(await mapos.getRecebimentos(p.osId));
+    } catch (e) {
+      const motivo = e instanceof ApiError ? e.message : 'erro inesperado';
+      return { text: `❌ Não consegui conferir o atendimento #${p.osId} antes de estornar: ${motivo}\nNada foi estornado.` };
+    }
+    if (!atual) return { text: `❌ Não consegui conferir os valores do atendimento #${p.osId} no Map-OS. Nada foi estornado.` };
+    const pagamento = lerPagamento(atual.historico, p.lancamentoId);
+    if (!pagamento || pagamento.estornado) {
+      return { text: `❌ O recebimento ${rotulo} já foi estornado ou não está mais no atendimento. Nada foi estornado.` };
+    }
+    if (
+      pagamento.valorCents !== p.valorCents ||
+      atual.totalCents !== p.totalCents ||
+      atual.recebidoCents !== p.recebidoCents ||
+      atual.saldoCents !== p.saldoCents
+    ) {
+      return {
+        text: `❌ Os valores do atendimento #${p.osId} mudaram desde a confirmação (agora: total ${formatCents(atual.totalCents)}, recebido ${formatCents(atual.recebidoCents)}, saldo ${formatCents(atual.saldoCents)}). Nada foi estornado; peça de novo.`,
+      };
+    }
+
+    try {
+      const depois = lerRecebimentos(await mapos.estornarRecebimento(p.osId, p.lancamentoId));
+      const linhas = [`✅ Recebimento estornado: ${rotulo} de ${p.cliente}.`];
+      if (depois) {
+        linhas.push(`Total: ${formatCents(depois.totalCents)} · Recebido: ${formatCents(depois.recebidoCents)}`);
+        linhas.push(`Saldo a receber: ${formatCents(depois.saldoCents)}.`);
+      }
+      return { text: linhas.join('\n') };
+    } catch (e) {
+      if (e instanceof ApiError && (e.kind === 'network' || e.status >= 500)) {
+        return { text: '⚠️ Ao estornar o recebimento: não recebi resposta do Map-OS; não sei se o estorno foi feito. Confira no sistema antes de repetir.' };
+      }
+      const motivo = e instanceof ApiError ? e.message : 'erro inesperado';
+      return { text: `❌ Não foi possível estornar o recebimento: ${motivo}\nNada foi alterado.` };
+    }
+  }
+
   async function adicionarAnotacao(p) {
     try {
       await mapos.adicionarAnotacaoOs(p.osId, p.texto);
@@ -239,6 +283,7 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
       if (action.kind === 'adicionar_anotacao') return adicionarAnotacao(action.payload);
       if (action.kind === 'agendar_atendimento') return agendar(action.payload);
       if (action.kind === 'registrar_recebimento') return registrarRecebimento(action.payload, action.id);
+      if (action.kind === 'estornar_recebimento') return estornarRecebimento(action.payload);
       if (action.kind === 'criar_os') return criarOs(action.payload, action.id);
       if (action.kind === 'criar_cliente') return criarCliente(action.payload);
       if (action.kind === 'baixar_lancamento') return baixar(action.payload);
