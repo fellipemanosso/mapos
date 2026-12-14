@@ -6,6 +6,9 @@ e [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- API: `GET /api/v1/lancamentos` e `POST /api/v1/lancamentos/{id}/baixa` para consultar e baixar lançamentos existentes ([docs/api-lancamentos.md](docs/api-lancamentos.md)).
+
 ## [5.3.1] - 2026-11-10
 
 Correções nos instaladores e nas tabelas, e dependências atualizadas. Sem migration e sem variável nova no `.env`. Na primeira vez depois de atualizar, recarregue o painel com Ctrl+F5.

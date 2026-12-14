@@ -181,12 +181,6 @@ parameters:
 			path: application/controllers/api/v1/OsController.php
 
 		-
-			message: '#^Path in require\(\) "/var/www/html/application//libraries/REST_Controller\.php" is not a file or it does not exist\.$#'
-			identifier: require.fileNotFound
-			count: 1
-			path: application/controllers/api/v1/OsController.php
-
-		-
 			message: '#^Variable \$new_file_name might not be defined\.$#'
 			identifier: variable.undefined
 			count: 2
