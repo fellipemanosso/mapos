@@ -8,6 +8,7 @@ e [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 - API: `GET /api/v1/agenda` e `GET`/`POST /api/v1/os/{id}/recebimentos` para consultar a agenda e registrar recebimentos de atendimentos ([docs/api-atendimentos.md](docs/api-atendimentos.md)).
+- API: `POST /api/v1/os/{id}/status` para mudar só o status de um atendimento ([docs/api-atendimentos.md](docs/api-atendimentos.md)).
 - API: `GET /api/v1/lancamentos` e `POST /api/v1/lancamentos/{id}/baixa` para consultar e baixar lançamentos existentes ([docs/api-lancamentos.md](docs/api-lancamentos.md)).
 - `integracoes/telegram-bot/`: bot de Telegram que registra atendimentos e baixas de lançamentos a partir de mensagens de texto, com confirmação antes de gravar.
 
