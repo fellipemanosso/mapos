@@ -138,8 +138,28 @@ function textoBusca(valor, obrigatorio) {
 export function createTools({ mapos, pending, now = Date.now, timeZone = 'America/Sao_Paulo' }) {
   const hoje = () => todayISO(now(), timeZone);
 
+  /**
+   * A API procura o texto inteiro como um trecho contínuo ("perfuração baby" não acha
+   * "Perfuração Humanizada — Baby"). Busca cada palavra, junta e prefere quem tem todas.
+   */
+  async function buscaPorPalavras(buscar, texto, campos, chave) {
+    const palavras = [...new Set(semAcento(texto).split(/[^\p{L}\p{N}]+/u).filter((p) => p.length >= 2))].slice(0, 4);
+    if (palavras.length <= 1 || /\d/.test(texto)) return buscar(texto);
+    const porId = new Map();
+    for (const p of palavras) {
+      for (const item of await buscar(p)) porId.set(item[chave], item);
+    }
+    const pontos = (item) => {
+      const alvo = semAcento(campos.map((c) => item[c] ?? '').join(' '));
+      return palavras.filter((p) => alvo.includes(p)).length;
+    };
+    const todos = [...porId.values()].map((i) => ({ i, n: pontos(i) })).sort((a, b) => b.n - a.n);
+    const completos = todos.filter((x) => x.n === palavras.length);
+    return (completos.length ? completos : todos).map((x) => x.i).slice(0, 10);
+  }
+
   async function buscarClientes(args) {
-    const itens = await mapos.buscarClientes(textoBusca(args.texto, true));
+    const itens = await buscaPorPalavras((t) => mapos.buscarClientes(t), textoBusca(args.texto, true), ['nomeCliente', 'documento'], 'idClientes');
     return resultado({
       resultados: itens.map((c) => ({
         id: c.idClientes,
@@ -152,7 +172,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
   }
 
   async function buscarServicos(args) {
-    const itens = await mapos.buscarServicos(textoBusca(args.texto, true));
+    const itens = await buscaPorPalavras((t) => mapos.buscarServicos(t), textoBusca(args.texto, true), ['nome', 'descricao'], 'idServicos');
     return resultado({
       resultados: itens.map((s) => ({ id: s.idServicos, nome: s.nome, descricao: s.descricao, preco: s.preco })),
     });

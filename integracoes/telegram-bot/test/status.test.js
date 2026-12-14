@@ -53,3 +53,23 @@ test('atualizar_status: OS faturada no fluxo anterior (legado) não gera confirm
   assert.match(s.llm.calls[1].messages.find((m) => m.role === 'tool').content, /fluxo anterior/);
   assert.equal(s.telegram.sent.every((m) => !m.replyMarkup), true);
 });
+
+test('buscar_servicos: "perfuração baby" acha "Perfuração Humanizada — Baby" buscando por palavra', async () => {
+  const catalogo = [
+    { idServicos: 1, nome: 'Perfuração Humanizada — Baby', preco: '211.50' },
+    { idServicos: 2, nome: 'Perfuração Humanizada — Kids/Adulto', preco: '180.00' },
+  ];
+  const s = setup({
+    routes: {
+      'GET /servicos': (call) => {
+        const q = String(call.query?.search ?? call.url ?? '').toLowerCase();
+        const achados = q.includes('perfuração baby') ? [] : catalogo.filter((c) => c.nome.toLowerCase().includes(q.includes('baby') ? 'baby' : 'perfura'));
+        return [200, { status: true, result: achados }];
+      },
+    },
+    llmSteps: [toolCall('buscar_servicos', { texto: 'perfuração baby' }), finalText('x')],
+  });
+  await s.bot.handleUpdate(msgUpdate(RAFAELA, 'perfuração baby'));
+  const r = JSON.parse(s.llm.calls[1].messages.find((m) => m.role === 'tool').content);
+  assert.deepEqual(r.resultados.map((x) => x.id), [1], 'só o que tem as duas palavras');
+});
