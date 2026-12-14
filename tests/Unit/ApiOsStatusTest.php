@@ -16,7 +16,7 @@ final class ApiOsStatusTest extends MaposTestCase
 
         foreach ([
             'CREATE TABLE os (idOs INTEGER PRIMARY KEY, status TEXT, faturado INTEGER DEFAULT 0, financeiro_confirmado INTEGER DEFAULT 0)',
-            "INSERT INTO os VALUES (1, 'Aberto', 0, 0), (2, 'Cancelado', 0, 0), (3, 'Aberto', 1, 0), (4, 'Aberto', 0, 1), (5, 'Faturado', 1, 1)",
+            "INSERT INTO os VALUES (1, 'Aberto', 0, 0), (2, 'Cancelado', 0, 0), (3, 'Aberto', 1, 0), (4, 'Aberto', 1, 1), (5, 'Faturado', 1, 1)",
         ] as $sql) {
             $this->db->query($sql);
         }
@@ -124,7 +124,8 @@ final class ApiOsStatusTest extends MaposTestCase
         $this->assertSame([[1, 'Aberto', 'Finalizado', 9]], $this->historico);
     }
 
-    public function testFuncionaComValoresConfirmadosSemTocarEmNada(): void
+    /** Os recebimentos marcam faturado=1 junto com financeiro_confirmado=1: não é o faturamento antigo. */
+    public function testFuncionaComValoresConfirmadosPorRecebimentos(): void
     {
         $this->assertSame(200, $this->chamar(4, ['status' => 'Finalizado'])['code']);
         $this->assertSame('Finalizado', $this->statusDaOs(4));
