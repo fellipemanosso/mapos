@@ -127,3 +127,14 @@ test('criar_cliente: confirma e só então cadastra', async () => {
   assert.deepEqual(s.fetch.writes().map((x) => x.body), [{ nomeCliente: 'Maria Souza', celular: '41999990000' }]);
   assert.match(s.telegram.sent.at(-1).text, /Cliente Maria Souza cadastrado \(#40\)/);
 });
+
+test('/novo reinicia a conversa e inicia a coleta guiada pelo modelo', async () => {
+  const s2 = setup({ llmSteps: [finalText('antiga'), finalText('Qual o nome do cliente?')] });
+  await s2.bot.handleUpdate(msgUpdate(RAFAELA, 'conversa antiga'));
+  await s2.bot.handleUpdate(msgUpdate(RAFAELA, '/novo'));
+  const msgs = s2.llm.calls[1].messages;
+  assert.equal(msgs.filter((m) => m.role === 'user').length, 1, 'histórico anterior descartado');
+  assert.match(msgs.at(-1).content, /novo atendimento.*roteiro/);
+  assert.equal(s2.telegram.sent.at(-1).text, 'Qual o nome do cliente?');
+  assert.equal(s2.fetch.writes().length, 0);
+});
