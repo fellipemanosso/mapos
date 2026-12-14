@@ -6,7 +6,7 @@ if (! defined('BASEPATH')) {
 
 require_once __DIR__ . '/../../../libraries/REST_Controller.php';
 
-/** Horários da agenda de atendimentos pela API (somente leitura). */
+/** Horários da agenda de atendimentos pela API: consulta e reserva de horário para um atendimento existente. */
 class AgendaController extends REST_Controller
 {
     private const DIAS_MAXIMO = 366;
@@ -18,7 +18,163 @@ class AgendaController extends REST_Controller
         parent::__construct();
 
         $this->load->model('agenda_model');
-        $this->load->helper('general');
+        $this->load->helper(['general', 'agenda']);
+    }
+
+    /**
+     * Reserva o horário de um atendimento (OS) existente, com as regras da tela da agenda:
+     * os_id, usuarios_id (profissional ativa), inicio (AAAA-MM-DDTHH:MM, horário de São Paulo)
+     * e, opcionais, duracao_min (padrão: soma das durações dos serviços da OS),
+     * deslocamento_min (padrão: o da OS) e intervalo_min. Os serviços vêm da própria OS.
+     */
+    public function index_post()
+    {
+        if (! $this->permission->checkPermission($this->logged_user()->level, 'eOs')) {
+            $this->response([
+                'status' => false,
+                'message' => 'Você não está autorizado a editar a agenda.',
+            ], REST_Controller::HTTP_FORBIDDEN);
+        }
+        if (! $this->db->table_exists('agenda')) {
+            $this->response(['status' => false, 'message' => 'Atualize o banco de dados antes de usar a agenda.'], REST_Controller::HTTP_SERVICE_UNAVAILABLE);
+        }
+
+        $corpo = $this->corpo();
+        $erros = [];
+        $inteiro = static function ($valor): ?int {
+            if (is_int($valor)) {
+                return $valor;
+            }
+
+            return is_string($valor) && ctype_digit(trim($valor)) ? (int) trim($valor) : null;
+        };
+        $osId = $inteiro($corpo['os_id'] ?? null);
+        if (! $osId) {
+            $erros['os_id'] = 'Informe o atendimento (os_id).';
+        }
+        $profissional = $inteiro($corpo['usuarios_id'] ?? null);
+        if (! $profissional) {
+            $erros['usuarios_id'] = 'Informe a profissional (usuarios_id).';
+        }
+        $inicio = is_string($corpo['inicio'] ?? null) ? str_replace(' ', 'T', trim($corpo['inicio'])) : '';
+        $minutos = [];
+        foreach (['duracao_min', 'deslocamento_min', 'intervalo_min'] as $campo) {
+            if (! array_key_exists($campo, $corpo) || $corpo[$campo] === null || $corpo[$campo] === '') {
+                continue;
+            }
+            $valor = $inteiro($corpo[$campo]);
+            if ($valor === null || $valor < 0) {
+                $erros[$campo] = 'Use minutos inteiros, sem valores negativos.';
+            } else {
+                $minutos[$campo] = $valor;
+            }
+        }
+        if ($erros !== []) {
+            $this->recusar($erros);
+        }
+
+        $os = $this->db->where('idOs', $osId)->get('os')->row();
+        if (! $os) {
+            $this->response(['status' => false, 'message' => 'Atendimento não encontrado.'], REST_Controller::HTTP_NOT_FOUND);
+        }
+        if ($os->status === 'Cancelado') {
+            $this->response(['status' => false, 'message' => 'Este atendimento está cancelado.'], REST_Controller::HTTP_CONFLICT);
+        }
+        if (! $this->db->where('idUsuarios', $profissional)->where('situacao', 1)->get('usuarios')->row()) {
+            $this->recusar(['usuarios_id' => 'Escolha uma profissional ativa.']);
+        }
+
+        $servicos = [];
+        foreach ($this->db->select('servicos.idServicos, servicos.nome, servicos.duracao_min')->from('servicos_os')
+            ->join('servicos', 'servicos.idServicos = servicos_os.servicos_id')
+            ->where('servicos_os.os_id', $osId)->order_by('servicos_os.idServicos_os', 'asc')->get()->result() as $servico) {
+            $servicos[(int) $servico->idServicos] ??= $servico;
+        }
+        if ($servicos === []) {
+            $this->response(['status' => false, 'message' => 'Adicione ao menos um serviço ao atendimento antes de agendar.'], REST_Controller::HTTP_CONFLICT);
+        }
+
+        $duracao = $minutos['duracao_min'] ?? (int) array_sum(array_map(static fn ($s) => (int) $s->duracao_min, $servicos));
+        if ($duracao < 1) {
+            $this->recusar(['duracao_min' => 'Os serviços deste atendimento não têm duração cadastrada; informe duracao_min.']);
+        }
+        $deslocamento = $minutos['deslocamento_min'] ?? (int) ($os->deslocamento_min ?? 0);
+        $intervalo = $minutos['intervalo_min'] ?? 0;
+        $periodo = agendaPeriodo($inicio, $duracao, $deslocamento, $intervalo);
+        if ($periodo === null) {
+            $this->recusar(['inicio' => 'Informe inicio como AAAA-MM-DDTHH:MM, duração de 1 a 1.440 minutos e intervalos de até 720 minutos.']);
+        }
+
+        $repetida = $this->db->where('os_id', $osId)->where('inicio', $periodo['inicio'])->where('cancelado', 0)->get('agenda')->row();
+        if ($repetida) {
+            $this->response([
+                'status' => false,
+                'message' => 'Este atendimento já está agendado neste horário.',
+                'result' => ['id' => (int) $repetida->id],
+            ], REST_Controller::HTTP_CONFLICT);
+        }
+
+        $titulo = implode(' + ', array_map(static fn ($s) => (string) $s->nome, $servicos));
+        if (mb_strlen($titulo) > 255) {
+            $titulo = mb_substr($titulo, 0, 252) . '...';
+        }
+        $dados = $periodo + [
+            'os_id' => $osId,
+            'usuarios_id' => $profissional,
+            'tipo' => 'atendimento',
+            'titulo' => $titulo,
+            'duracao_min' => $duracao,
+            'deslocamento_min' => $deslocamento,
+            'intervalo_min' => $intervalo,
+            'pacote_sessao_id' => null,
+            'servicos_json' => json_encode(array_values(array_map(static fn ($s) => ['id' => (int) $s->idServicos, 'nome' => $s->nome, 'duracao_min' => (int) $s->duracao_min], $servicos))),
+        ];
+        if (! $this->db->field_exists('pacote_sessao_id', 'agenda')) {
+            unset($dados['pacote_sessao_id']);
+        }
+
+        $id = null;
+        try {
+            $id = $this->agenda_model->reservar($dados, null);
+        } catch (DomainException $e) {
+            $this->response(['status' => false, 'message' => $e->getMessage()], REST_Controller::HTTP_CONFLICT);
+        }
+        if (! $id) {
+            $this->response(['status' => false, 'message' => 'Não foi possível reservar. Tente novamente.'], REST_Controller::HTTP_INTERNAL_SERVER_ERROR);
+        }
+
+        $this->log_app('Reservou o horário #' . $id . ' do atendimento #' . $osId . ' pela API.');
+
+        $this->response([
+            'status' => true,
+            'message' => 'Horário reservado.',
+            'result' => [
+                'id' => $id,
+                'os_id' => $osId,
+                'usuarios_id' => $profissional,
+                'titulo' => $titulo,
+                'inicio' => $periodo['inicio'],
+                'fim' => $periodo['fim'],
+                'duracao_min' => $duracao,
+            ],
+        ], REST_Controller::HTTP_CREATED);
+    }
+
+    protected function corpo(): array
+    {
+        $corpo = json_decode((string) file_get_contents('php://input'), true);
+
+        return is_array($corpo) ? $corpo : [];
+    }
+
+    /** @param array<string, string> $erros */
+    private function recusar(array $erros): void
+    {
+        $this->response([
+            'status' => false,
+            'message' => implode(' ', $erros),
+            'errors' => $erros,
+        ], REST_Controller::HTTP_BAD_REQUEST);
     }
 
     /** Reservas com início entre de e ate (AAAA-MM-DD; padrão: hoje e os 6 dias seguintes). Filtro opcional: search. */

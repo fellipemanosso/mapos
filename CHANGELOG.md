@@ -8,6 +8,7 @@ e [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 - API: `GET /api/v1/agenda` e `GET`/`POST /api/v1/os/{id}/recebimentos` para consultar a agenda e registrar recebimentos de atendimentos ([docs/api-atendimentos.md](docs/api-atendimentos.md)).
+- API: `POST /api/v1/agenda` reserva o horário de um atendimento existente, com as regras da tela da agenda ([docs/api-atendimentos.md](docs/api-atendimentos.md)).
 - API: `POST /api/v1/os/{id}/anotacoes` também aceita atendimento com valores confirmados por recebimentos (anotação não altera valores). Cancelado e faturado continuam fechados.
 - API: `GET`/`POST /api/v1/clientes/{id}/dependentes` e `dependente_id` em `POST /api/v1/os` para atender menores (cliente é a mãe/responsável) ([docs/api-atendimentos.md](docs/api-atendimentos.md)).
 - API: `POST /api/v1/os/{id}/status` para mudar só o status de um atendimento ([docs/api-atendimentos.md](docs/api-atendimentos.md)).

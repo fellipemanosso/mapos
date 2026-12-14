@@ -19,6 +19,21 @@ Permissão `vOs`. Reservas da agenda com **início** entre `de` e `ate` (`AAAA-M
 }
 ```
 
+## `POST /api/v1/agenda`
+
+Permissão `eOs`, a mesma da tela da agenda. Reserva o horário de um atendimento (OS) que já existe, com as regras da tela. Corpo JSON:
+
+| Campo | Obrigatório | Valor |
+|---|---|---|
+| `os_id` | sim | atendimento (não cancelado e com ao menos um serviço) |
+| `usuarios_id` | sim | profissional ativa |
+| `inicio` | sim | `AAAA-MM-DDTHH:MM`, horário de São Paulo |
+| `duracao_min` | não | padrão: soma das durações dos serviços da OS (1 a 1.440) |
+| `deslocamento_min` | não | padrão: o deslocamento da OS (até 720) |
+| `intervalo_min` | não | padrão: 0 (até 720) |
+
+Os serviços e o título vêm da própria OS. Respostas: `201` com `id`, `inicio`, `fim` e `titulo`; `400` campos inválidos, profissional inativa ou serviços sem duração cadastrada (informe `duracao_min`); `403` sem permissão; `404` OS inexistente; `409` OS cancelada, sem serviços, de pacote (agende pela tela do pacote), já agendada no mesmo início (o `id` existente vem em `result`) ou horário em conflito com outra reserva ou bloqueio da profissional, incluindo deslocamento e intervalo. Remarcar e cancelar continuam pela tela da agenda.
+
 ## `GET /api/v1/os/{id}/recebimentos`
 
 Permissão `vOs`. Total, recebido, saldo e histórico do atendimento, como na tela "Orçamento e recebimentos". `pode_receber` é falso para atendimento cancelado ou faturado no fluxo anterior (`legado`). `404` se a OS não existe.
