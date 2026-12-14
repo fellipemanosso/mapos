@@ -4,7 +4,7 @@ version: '3.8'
 # Os quatro secrets são criados separadamente; nenhum valor sensível entra no stack.
 services:
   app:
-    image: rafaela-mapos:5d70c62a
+    image: rafaela-mapos:26f1953a
     volumes: &app-volumes
       - storage:/var/lib/mapos/storage
       - backups:/var/backups/mapos
@@ -49,7 +49,7 @@ services:
         - traefik.http.routers.rafaela-mapos.service=rafaela-mapos
         - traefik.http.services.rafaela-mapos.loadbalancer.server.port=80
   worker:
-    image: rafaela-mapos:5d70c62a
+    image: rafaela-mapos:26f1953a
     user: www-data
     volumes: *app-volumes
     secrets: *app-secrets
@@ -71,7 +71,7 @@ services:
       labels:
         - traefik.enable=false
   backup:
-    image: rafaela-mapos:5d70c62a
+    image: rafaela-mapos:26f1953a
     user: www-data
     volumes: *app-volumes
     secrets: *app-secrets
@@ -148,7 +148,7 @@ networks:
 secrets:
   app_env:
     external: true
-    name: rafaela_mapos_env_v1
+    name: rafaela_mapos_env_v2
   db_password:
     external: true
     name: rafaela_mapos_db_password_v1
