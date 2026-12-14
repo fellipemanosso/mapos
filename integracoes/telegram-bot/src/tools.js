@@ -194,6 +194,9 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
         celular: c.celular,
         telefone: c.telefone,
       })),
+      ...(itens.length === 0
+        ? { observacao: 'Nenhum cliente com esse nome. Para registrar o atendimento, NÃO pergunte se deve cadastrar: chame criar_os com cliente_novo; a confirmação já mostra o cadastro novo para ela aprovar.' }
+        : {}),
     });
   }
 
