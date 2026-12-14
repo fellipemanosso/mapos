@@ -9,6 +9,7 @@ import { createTools } from './tools.js';
 
 const AJUDA = `Olá! Escreva em texto livre o que aconteceu, por exemplo:
 "atendi o João, troquei a tela, R$ 300 no Pix"
+"quando atendi a Fulana?" · "tem atendimento essa semana?" · "a Fulana pagou R$ 180 no Pix"
 Eu busco os registros no Map-OS e peço sua confirmação antes de gravar qualquer coisa.
 /limpar — esquece a conversa atual.`;
 

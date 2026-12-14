@@ -66,6 +66,41 @@ export const LANC_API = {
   atendimento_id: null,
 };
 
+export const REC_API = {
+  os_id: 88,
+  cliente: 'Fulana de Tal',
+  status_os: 'Aberto',
+  total: '230.00',
+  recebido: '50.00',
+  saldo: '180.00',
+  legado: false,
+  pode_receber: true,
+  historico: [{ id: 3, tipo: 'sinal', valor: '50.00', data: '2026-12-01', forma: 'Pix', estornado: false }],
+};
+export const REC_DEPOIS = { ...REC_API, recebido: '230.00', saldo: '0.00', historico: [] };
+export const AGENDA_API = {
+  id: 9,
+  os_id: 88,
+  cliente: 'Fulana de Tal',
+  beneficiario: 'Fulana de Tal',
+  titulo: 'Troca de tela',
+  tipo: 'Atendimento',
+  profissional: 'Rafaela',
+  inicio: '2026-12-15 09:30:00',
+  fim: '2026-12-15 10:30:00',
+};
+export const OS_LISTA_API = {
+  idOs: 88,
+  nomeCliente: 'Fulana de Tal',
+  dataInicial: '2026-12-01',
+  dataFinal: '2026-12-01',
+  status: 'Aberto',
+  descricaoProduto: 'Notebook',
+  defeito: 'Tela quebrada',
+  totalProdutos: '30.00',
+  totalServicos: '200.00',
+};
+
 /** Rotas padrão do Map-OS; `over` sobrescreve por "METODO /caminho". */
 export function standardHandler(over = {}) {
   return (call) => {
@@ -87,6 +122,14 @@ export function standardHandler(over = {}) {
         return [200, { status: true, result: { itens: [LANC_API], total: 1 } }];
       case 'GET /lancamentos/45':
         return [200, { status: true, result: LANC_API }];
+      case 'GET /os/88/recebimentos':
+        return [200, { status: true, result: REC_API }];
+      case 'POST /os/88/recebimentos':
+        return [201, { status: true, message: 'ok', result: REC_DEPOIS }];
+      case 'GET /agenda':
+        return [200, { status: true, result: { itens: [AGENDA_API], total: 1 } }];
+      case 'GET /os':
+        return [200, { status: true, result: [OS_LISTA_API] }];
       case 'POST /os':
         return [201, { status: true, result: { idOs: 77 } }];
       case 'POST /os/77/servicos':
