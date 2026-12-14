@@ -101,6 +101,15 @@ export const OS_LISTA_API = {
   totalServicos: '200.00',
 };
 
+export const INSUMOS_API = {
+  os_id: 77,
+  cliente: 'João da Silva Real',
+  previa: false,
+  consumidos: [{ insumo_id: 1, insumo: 'Gaze', unidade: 'un', quantidade: '4.000', custo: '8.00' }],
+  custo_total: '8.00',
+  servicos: [{ item_id: 1, servico_id: 5, servico: 'Troca de Tela Premium', situacao: 'baixado' }],
+};
+
 /** Rotas padrão do Map-OS; `over` sobrescreve por "METODO /caminho". */
 export function standardHandler(over = {}) {
   return (call) => {
@@ -134,6 +143,8 @@ export function standardHandler(over = {}) {
         return [201, { status: true, result: { idOs: 77 } }];
       case 'POST /os/77/servicos':
         return [201, { status: true, message: 'ok' }];
+      case 'POST /os/77/insumos-padrao':
+        return [201, { status: true, message: 'Insumos padrão baixados.', result: INSUMOS_API }];
       case 'POST /lancamentos/45/baixa':
         return [200, { status: true, result: { id: 45, valor_liquido: '1250.00', data_pagamento: '2026-12-14', forma_pgto: 'Pix' } }];
       default:

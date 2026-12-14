@@ -98,8 +98,9 @@ test('criar_os: preço do catálogo por padrão, quantidade 1; confirmar executa
   await s.bot.handleUpdate(cbUpdate(RAFAELA, botoes(s.telegram).ok, { text: s.telegram.sent[0].text }));
 
   const w = s.fetch.writes();
-  assert.equal(w.length, 3);
+  assert.equal(w.length, 4);
   assert.equal(w[0].path, '/os');
+  assert.equal(w[3].path, '/os/77/insumos-padrao');
   assert.deepEqual(
     { c: w[0].body.clientes_id, u: w[0].body.usuarios_id, st: w[0].body.status, d: w[0].body.descricaoProduto, df: w[0].body.defeito },
     { c: 12, u: 7, st: 'Aberto', d: 'Troca de tela', df: 'tela quebrada' },
@@ -119,7 +120,7 @@ test('confirmar duas vezes executa exatamente uma vez', async () => {
   await Promise.all([s.bot.handleUpdate(cbUpdate(RAFAELA, ok)), s.bot.handleUpdate(cbUpdate(RAFAELA, ok))]);
   await s.bot.handleUpdate(cbUpdate(RAFAELA, ok));
   assert.equal(s.fetch.writes().filter((c) => c.path === '/os').length, 1);
-  assert.equal(s.fetch.writes().length, 2);
+  assert.equal(s.fetch.writes().length, 3);
   assert.equal(s.telegram.answers.filter((a) => /já foi processada/.test(a.text)).length, 2);
 });
 

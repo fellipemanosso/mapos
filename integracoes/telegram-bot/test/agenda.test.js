@@ -33,12 +33,12 @@ test('criar_os com horário: reserva na agenda depois dos serviços e antes dos 
   await s.bot.handleUpdate(cbUpdate(RAFAELA, botoes(s.telegram).ok, { text: s.telegram.sent[0].text }));
 
   const w = s.fetch.writes();
-  assert.deepEqual(w.map((x) => `${x.method} ${x.path}`), ['POST /clientes', 'POST /os', 'POST /os/77/servicos', 'POST /agenda', 'POST /os/77/recebimentos']);
-  const agenda = w[3].body;
+  assert.deepEqual(w.map((x) => `${x.method} ${x.path}`), ['POST /clientes', 'POST /os', 'POST /os/77/servicos', 'POST /os/77/insumos-padrao', 'POST /agenda', 'POST /os/77/recebimentos']);
+  const agenda = w[4].body;
   assert.equal(agenda.os_id, 77);
   assert.equal(agenda.inicio, '2026-12-09T09:00');
   assert.ok(Number.isInteger(agenda.usuarios_id), 'a profissional é o técnico configurado');
-  assert.match(s.telegram.sent.at(-1).text, /Agendado na agenda: 09\/12\/2026 às 09:00 até 10:00.*Recebimento registrado/s);
+  assert.match(s.telegram.sent.at(-1).text, /Insumos baixados: Gaze 4 un · custo R\$ 8,00.*Agendado na agenda: 09\/12\/2026 às 09:00 até 10:00.*Recebimento registrado/s);
 });
 
 test('criar_os: conflito na agenda é avisado e não impede os recebimentos', async () => {

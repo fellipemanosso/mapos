@@ -419,6 +419,7 @@ test('lista de ferramentas expõe as novas leituras e escrita, mantendo as antig
     'atualizar_status',
     'registrar_recebimento',
     'estornar_recebimento',
+    'baixar_insumos_padrao',
     'baixar_lancamento',
   ]);
   const rec = toolDefinitions.find((t) => t.function.name === 'registrar_recebimento').function.parameters;

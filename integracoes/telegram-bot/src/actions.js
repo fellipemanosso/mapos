@@ -1,5 +1,6 @@
 import { isoToBR, todayISO } from './dates.js';
 import { centsToApi, formatCents } from './money.js';
+import { lerInsumos, listarInsumos, motivosSemBaixa } from './insumos.js';
 import { ApiError } from './mapos.js';
 import { chaveIdempotencia, lerPagamento, lerRecebimentos } from './recebimentos.js';
 
@@ -37,6 +38,32 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
       const motivo = e instanceof ApiError ? (e.kind === 'network' || e.status >= 500 ? INCERTO : e.message) : 'erro inesperado';
       return { ok: false, text: `⚠️ Horário ${rotulo} NÃO agendado: ${motivo} Agende a OS #${osId} pela agenda do Map-OS.` };
     }
+  }
+
+  /** Baixa os insumos padrão da OS (uma tentativa). Retorna { text, falhou? } com a linha de resultado; nunca lança. */
+  async function baixarInsumos(osId) {
+    let d;
+    try {
+      d = lerInsumos(await mapos.baixarInsumosPadrao(osId));
+    } catch (e) {
+      if (e instanceof ApiError && (e.kind === 'network' || e.status >= 500)) {
+        return {
+          text: `⚠️ Insumos padrão: não recebi resposta do Map-OS; não sei se foram baixados. Confira na tela de custos da OS #${osId} (pedir de novo não baixa em dobro).`,
+        };
+      }
+      const motivo = e instanceof ApiError ? e.message : 'erro inesperado';
+      return { falhou: true, text: `⚠️ Insumos padrão NÃO baixados: ${motivo} Baixe pela tela de custos da OS #${osId}.` };
+    }
+    if (!d) return { text: `⚠️ O Map-OS não confirmou a baixa dos insumos padrão. Confira na tela de custos da OS #${osId}.` };
+    const motivos = motivosSemBaixa(d);
+    if (!d.consumidos.length) return { text: `ℹ️ Nenhum insumo padrão a baixar${motivos ? ` (${motivos})` : ''}.` };
+    return { text: `✅ Insumos baixados: ${listarInsumos(d)} · custo ${formatCents(d.custoCents)}.${motivos ? ` Não baixado (${motivos}).` : ''}` };
+  }
+
+  async function baixarInsumosPadrao(p) {
+    const r = await baixarInsumos(p.osId);
+    const os = `OS #${p.osId}${p.cliente ? ` (${p.cliente})` : ''}`;
+    return { text: `${os}: ${r.falhou ? r.text.replace('⚠️', '❌') : r.text}` };
   }
 
   async function agendar(p) {
@@ -118,7 +145,8 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
 
     if (falhas.length === 0) {
       const linhas = [...avisoCliente, `✅ OS #${idOs} criada para ${p.clienteNome}. Total: ${formatCents(totalOk)}.`];
-      // A falha ao agendar não impede os recebimentos: são registros independentes.
+      // Insumos, agenda e recebimentos são registros independentes: a falha de um não impede os outros.
+      if (ok.length) linhas.push((await baixarInsumos(idOs)).text);
       if (p.horario) linhas.push((await reservar(idOs, p.dataAtendimento || todayISO(now(), timeZone), p.horario)).text);
       let recebido = 0;
       for (const [i, rec] of (p.recebimentos ?? []).entries()) {
@@ -147,6 +175,7 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
     linhas.push('Falharam:', ...falhas.map((f) => `- ${descItem(f.item)}: ${f.motivo}`));
     linhas.push(`Total dos serviços adicionados: ${formatCents(totalOk)}.`);
     linhas.push('Não tentei de novo' + (p.recebimentos?.length ? ' e não registrei os recebimentos' : '') + (p.horario ? ' nem agendei o horário' : '') + '. Ajuste a OS #' + idOs + ' pelo Map-OS.');
+    linhas.push(`Os insumos padrão não foram baixados: depois de ajustar, peça "baixar insumos da OS #${idOs}" ou baixe pela tela de custos.`);
     return { text: linhas.join('\n') };
   }
 
@@ -287,6 +316,7 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
       if (action.kind === 'criar_os') return criarOs(action.payload, action.id);
       if (action.kind === 'criar_cliente') return criarCliente(action.payload);
       if (action.kind === 'baixar_lancamento') return baixar(action.payload);
+      if (action.kind === 'baixar_insumos_padrao') return baixarInsumosPadrao(action.payload);
       throw new Error(`tipo de ação desconhecido: ${action.kind}`);
     },
   };

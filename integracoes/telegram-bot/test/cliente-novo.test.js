@@ -48,6 +48,7 @@ test('cliente novo: confirmar cadastra o cliente, cria a OS na data, adiciona o 
     'POST /clientes/31/dependentes',
     'POST /os',
     'POST /os/77/servicos',
+    'POST /os/77/insumos-padrao',
     'POST /os/77/recebimentos',
     'POST /os/77/recebimentos',
   ]);
@@ -56,8 +57,8 @@ test('cliente novo: confirmar cadastra o cliente, cria a OS na data, adiciona o 
   assert.equal(w[2].body.clientes_id, 31);
   assert.equal(w[2].body.dependente_id, 5);
   assert.equal(w[2].body.dataInicial, '09/12/2026');
-  assert.deepEqual([w[4].body.valor, w[5].body.valor], ['63.45', '148.05']);
-  assert.notEqual(w[4].body.chave, w[5].body.chave, 'cada recebimento tem a sua chave de idempotência');
+  assert.deepEqual([w[5].body.valor, w[6].body.valor], ['63.45', '148.05']);
+  assert.notEqual(w[5].body.chave, w[6].body.chave, 'cada recebimento tem a sua chave de idempotência');
   assert.match(s.telegram.sent.at(-1).text, /OS #77 criada.*Recebimento registrado.*Recebimento registrado.*Saldo restante: R\$ 0,00/s);
 });
 
@@ -174,7 +175,7 @@ test('menor com mãe existente: mostra mãe e bebê; usa o dependente já cadast
   assert.doesNotMatch(t, /novo cadastro/);
   await s.bot.handleUpdate(cbUpdate(RAFAELA, botoes(s.telegram).ok, { text: t }));
   const w = s.fetch.writes();
-  assert.deepEqual(w.map((x) => x.path), ['/os', '/os/77/servicos']);
+  assert.deepEqual(w.map((x) => x.path), ['/os', '/os/77/servicos', '/os/77/insumos-padrao']);
   assert.equal(w[0].body.dependente_id, 7);
 });
 
@@ -190,7 +191,7 @@ test('menor com mãe existente e bebê novo: cadastra o dependente antes da OS',
   assert.match(s.telegram.sent[0].text, /Bebê\/criança atendida: Cecília \(novo cadastro, filha\)/);
   await s.bot.handleUpdate(cbUpdate(RAFAELA, botoes(s.telegram).ok, { text: s.telegram.sent[0].text }));
   const w = s.fetch.writes();
-  assert.deepEqual(w.map((x) => x.path), ['/clientes/12/dependentes', '/os', '/os/77/servicos']);
+  assert.deepEqual(w.map((x) => x.path), ['/clientes/12/dependentes', '/os', '/os/77/servicos', '/os/77/insumos-padrao']);
   assert.equal(w[1].body.dependente_id, 8);
 });
 
@@ -215,5 +216,5 @@ test('adulto: sem dependente, sem exigir nome extra', async () => {
   await s.bot.handleUpdate(cbUpdate(RAFAELA, botoes(s.telegram).ok, { text: s.telegram.sent[0].text }));
   const w = s.fetch.writes();
   assert.equal(w[0].body.dependente_id, undefined);
-  assert.deepEqual(w.map((x) => x.path), ['/os', '/os/77/servicos']);
+  assert.deepEqual(w.map((x) => x.path), ['/os', '/os/77/servicos', '/os/77/insumos-padrao']);
 });

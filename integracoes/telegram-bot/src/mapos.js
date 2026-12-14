@@ -280,6 +280,17 @@ export function createMapOsClient({
       return (await api('POST', `/os/${osId}/recebimentos/${lancamentoId}/estorno`)).result ?? {};
     },
 
+    /**
+     * Prévia dos insumos padrão da OS (GET /os/{id}/insumos-padrao): o que seria baixado e o custo.
+     * null se a OS não existir; 403/409 viram ApiError (sem permissão, cancelada, falta de estoque).
+     */
+    getInsumosPadrao: (osId) => porId(`/os/${osId}/insumos-padrao`),
+
+    /** Baixa os insumos padrão dos serviços da OS (POST /os/{id}/insumos-padrao). Uma única tentativa, sem retry. */
+    async baixarInsumosPadrao(osId) {
+      return (await api('POST', `/os/${osId}/insumos-padrao`)).result ?? {};
+    },
+
     /** Busca fresca de um lançamento por id (GET /lancamentos/{id}); null se não existir. */
     getLancamento: (id) => porId(`/lancamentos/${id}`),
 
