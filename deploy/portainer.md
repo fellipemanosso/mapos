@@ -79,7 +79,7 @@ A API fica desabilitada por padrão. O secret `rafaela_mapos_env_v1` precisa de
 Swarm não mudam: crie `rafaela_mapos_env_v2` com o `.env` atualizado, troque o
 `name` do secret `app_env` em `portainer-swarm.yaml` e atualize a stack. Depois,
 no Map-OS, crie um usuário só para o bot, sem 2FA, com as permissões `vCliente`,
-`vServico`, `vOs`, `aOs`, `eOs`, `vLancamento` e `eLancamento`.
+`vServico`, `aCliente`, `vOs`, `aOs`, `eOs`, `vLancamento`, `eLancamento` e `aLancamento`.
 
 ### Primeira publicação
 
@@ -87,7 +87,7 @@ no Map-OS, crie um usuário só para o bot, sem 2FA, com as permissões `vClient
    `integracoes/telegram-bot/.env.example` (valores com espaço ou `$` entre
    aspas simples). `MAPOS_API_URL` usa HTTPS:
    `https://app.rafaelacarvalho.enf.br/index.php/api/v1`.
-2. `docker secret create rafaela_bot_env_v1 bot.env` e apague o `bot.env`.
+2. `docker secret create rafaela_bot_env_v2 bot.env` e apague o `bot.env`.
 3. `bash deploy/deploy-bot.sh` constrói a imagem `rafaela-telegram-bot:<commit>`
    e, como o serviço ainda não existe, mostra a tag a usar.
 4. No Portainer, crie a stack `rafaela-bot` com `deploy/portainer-bot.yaml`,
@@ -104,5 +104,5 @@ no Map-OS, crie um usuário só para o bot, sem 2FA, com as permissões `vClient
 novo) e volta para a imagem anterior se a atualização falhar. A tag anterior fica
 em `/var/lib/mapos/deploy/rafaela-bot-previous-image`. Como no deploy da
 aplicação, atualize a tag no editor do Portainer depois de um deploy pelo script.
-Mudar o `.env` do bot exige um novo secret (`rafaela_bot_env_v2`) e a troca do
+Mudar o `.env` do bot exige um novo secret (`rafaela_bot_env_v3`) e a troca do
 `name` em `portainer-bot.yaml`.

@@ -40,4 +40,4 @@ services:
 secrets:
   bot_env:
     external: true
-    name: rafaela_bot_env_v1
+    name: rafaela_bot_env_v2
