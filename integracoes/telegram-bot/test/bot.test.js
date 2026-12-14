@@ -17,6 +17,7 @@ import {
 } from './helpers.js';
 
 const OS_ARGS = {
+  menor: false,
   cliente_id: 12,
   descricao: 'Troca de tela',
   servicos: [{ servico_id: 5 }],

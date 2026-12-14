@@ -206,6 +206,14 @@ export function createMapOsClient({
       return lista(await api('GET', '/clientes', { query: { search, perPage } }));
     },
     getCliente: (id) => porId(`/clientes/${id}`),
+    /** Dependentes (menores) de um cliente responsável (GET /clientes/{id}/dependentes). */
+    async listarDependentes(clienteId) {
+      return lista(await api('GET', `/clientes/${clienteId}/dependentes`));
+    },
+    /** Cadastra um dependente (POST /clientes/{id}/dependentes). Uma única tentativa, sem retry. */
+    async criarDependente(clienteId, body) {
+      return (await api('POST', `/clientes/${clienteId}/dependentes`, { body })).result ?? {};
+    },
     /** Cadastra um cliente (POST /clientes). Uma única tentativa, sem retry. */
     async criarCliente(body) {
       return (await api('POST', '/clientes', { body })).result ?? {};
