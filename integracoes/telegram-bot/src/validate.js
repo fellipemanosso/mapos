@@ -77,6 +77,14 @@ export function parseDataISO(valor, nome) {
   return valor.trim();
 }
 
+/** Horário "9:00", "09h30" ou "14:05" → "HH:MM"; vazio → ''. */
+export function parseHorario(valor, nome) {
+  if (valor === undefined || valor === null || valor === '') return '';
+  const m = typeof valor === 'string' ? /^([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)?$/.exec(valor.trim()) : null;
+  if (!m) throw new ValidationError(`${nome} inválido: use HH:MM (ex.: 09:00).`);
+  return `${m[1].padStart(2, '0')}:${m[2] ?? '00'}`;
+}
+
 export function parseId(valor, nome) {
   const n = typeof valor === 'string' && /^\d+$/.test(valor.trim()) ? Number(valor.trim()) : valor;
   if (!Number.isInteger(n) || n < 1 || n > 2_147_483_647) {

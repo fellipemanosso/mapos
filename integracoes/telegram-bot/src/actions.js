@@ -21,6 +21,30 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
     }
   }
 
+  /** Reserva o horário da OS. Retorna a linha de resultado (✅ ou ⚠️); nunca lança. */
+  async function reservar(osId, dataISO, horario, duracaoMin) {
+    const rotulo = `${isoToBR(dataISO)} às ${horario}`;
+    try {
+      const r = await mapos.reservarAgenda({
+        os_id: osId,
+        usuarios_id: await mapos.getTecnicoId(),
+        inicio: `${dataISO}T${horario}`,
+        ...(duracaoMin ? { duracao_min: duracaoMin } : {}),
+      });
+      const fim = typeof r.fim === 'string' ? r.fim.slice(11, 16) : '';
+      return { ok: true, text: `✅ Agendado na agenda: ${rotulo}${fim ? ` até ${fim}` : ''}.` };
+    } catch (e) {
+      const motivo = e instanceof ApiError ? (e.kind === 'network' || e.status >= 500 ? INCERTO : e.message) : 'erro inesperado';
+      return { ok: false, text: `⚠️ Horário ${rotulo} NÃO agendado: ${motivo} Agende a OS #${osId} pela agenda do Map-OS.` };
+    }
+  }
+
+  async function agendar(p) {
+    const r = await reservar(p.osId, p.data, p.horario, p.duracaoMin);
+    if (r.ok) return { text: `${r.text.replace('✅ Agendado na agenda', `✅ OS #${p.osId}${p.cliente ? ` (${p.cliente})` : ''} agendada`)}` };
+    return { text: r.text.replace('⚠️', '❌') };
+  }
+
   async function criarCliente(p) {
     const r = await cadastrarCliente(p.cliente);
     if (r.text) return r;
@@ -94,6 +118,8 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
 
     if (falhas.length === 0) {
       const linhas = [...avisoCliente, `✅ OS #${idOs} criada para ${p.clienteNome}. Total: ${formatCents(totalOk)}.`];
+      // A falha ao agendar não impede os recebimentos: são registros independentes.
+      if (p.horario) linhas.push((await reservar(idOs, p.dataAtendimento || todayISO(now(), timeZone), p.horario)).text);
       let recebido = 0;
       for (const [i, rec] of (p.recebimentos ?? []).entries()) {
         const rotuloRec = `${formatCents(rec.valorCents)} (${rec.forma}, ${isoToBR(rec.dataPagamento)})`;
@@ -120,7 +146,7 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
     if (ok.length) linhas.push('Adicionados:', ...ok.map((i) => `- ${descItem(i)}`));
     linhas.push('Falharam:', ...falhas.map((f) => `- ${descItem(f.item)}: ${f.motivo}`));
     linhas.push(`Total dos serviços adicionados: ${formatCents(totalOk)}.`);
-    linhas.push('Não tentei de novo' + (p.recebimentos?.length ? ' e não registrei os recebimentos' : '') + '. Ajuste a OS #' + idOs + ' pelo Map-OS.');
+    linhas.push('Não tentei de novo' + (p.recebimentos?.length ? ' e não registrei os recebimentos' : '') + (p.horario ? ' nem agendei o horário' : '') + '. Ajuste a OS #' + idOs + ' pelo Map-OS.');
     return { text: linhas.join('\n') };
   }
 
@@ -211,6 +237,7 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
     async run(action) {
       if (action.kind === 'atualizar_status') return atualizarStatus(action.payload);
       if (action.kind === 'adicionar_anotacao') return adicionarAnotacao(action.payload);
+      if (action.kind === 'agendar_atendimento') return agendar(action.payload);
       if (action.kind === 'registrar_recebimento') return registrarRecebimento(action.payload, action.id);
       if (action.kind === 'criar_os') return criarOs(action.payload, action.id);
       if (action.kind === 'criar_cliente') return criarCliente(action.payload);
