@@ -11,6 +11,7 @@ const AJUDA = `Olá! Escreva em texto livre o que aconteceu, por exemplo:
 "atendi o João, troquei a tela, R$ 300 no Pix"
 "quando atendi a Fulana?" · "tem atendimento essa semana?" · "a Fulana pagou R$ 180 no Pix"
 Eu busco os registros no Map-OS e peço sua confirmação antes de gravar qualquer coisa.
+/novo — começa um atendimento novo e eu pergunto o que faltar, uma coisa por vez.
 /limpar — esquece a conversa atual.`;
 
 const AVISOS_CALLBACK = {
@@ -82,9 +83,16 @@ export function createBot({ config, telegram, llm, mapos, log = silentLogger, no
       return;
     }
 
+    // /novo reinicia a conversa e entrega ao modelo o pedido de coleta guiada (regras no prompt).
+    let entrada = texto;
+    if (/^\/novo(@\w+)?$/i.test(texto)) {
+      memory.reset(chatId);
+      entrada = 'Quero registrar um novo atendimento. Comece pelo roteiro de perguntas guiado.';
+    }
+
     let resultado;
     try {
-      resultado = await agent.runTurn({ chatId, userId, text: texto });
+      resultado = await agent.runTurn({ chatId, userId, text: entrada });
     } catch (e) {
       log.error('erro ao processar mensagem', { chatId, userId, erro: describeError(e) });
       await safe('envio de erro', () => telegram.sendMessage(chatId, mensagemDeErro(e)));
