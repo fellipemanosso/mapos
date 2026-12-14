@@ -18,6 +18,7 @@ services:
         mode: 0400
     environment:
       BOT_PENDING_FILE: /app/data/pendentes.json
+      BOT_REMINDERS_FILE: /app/data/lembretes.json
     volumes:
       - bot_data:/app/data
     logging:
