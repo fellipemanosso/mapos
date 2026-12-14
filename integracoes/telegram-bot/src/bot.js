@@ -162,7 +162,7 @@ export function createBot({ config, telegram, llm, mapos, log = silentLogger, no
     let resultado;
     try {
       resultado = await actions.run(r.action);
-      log.info('ação confirmada executada', { chatId, userId, tipo: r.action.kind });
+      log.info('ação confirmada executada', { chatId, userId, tipo: r.action.kind, resultado: resultado.text.startsWith('✅') ? 'ok' : 'falha' });
     } catch (e) {
       log.error('erro ao executar ação confirmada', { chatId, userId, tipo: r.action.kind, erro: describeError(e) });
       resultado = { text: '⚠️ Erro inesperado ao executar. Confira no Map-OS antes de repetir.' };
