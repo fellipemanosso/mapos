@@ -172,8 +172,20 @@ export function createActions({ mapos, now = Date.now, timeZone = 'America/Sao_P
     }
   }
 
+  async function atualizarStatus(p) {
+    try {
+      await mapos.atualizarStatusOs(p.osId, p.status);
+      return { text: `✅ OS #${p.osId}${p.cliente ? ` (${p.cliente})` : ''}: status mudou de ${p.anterior || '—'} para ${p.status}.` };
+    } catch (e) {
+      if (e instanceof ApiError && (e.kind === 'network' || e.status >= 500)) return { text: `⚠️ Ao mudar o status: ${INCERTO}` };
+      const motivo = e instanceof ApiError ? e.message : 'erro inesperado';
+      return { text: `❌ Não foi possível mudar o status: ${motivo}\nNada foi alterado.` };
+    }
+  }
+
   return {
     async run(action) {
+      if (action.kind === 'atualizar_status') return atualizarStatus(action.payload);
       if (action.kind === 'registrar_recebimento') return registrarRecebimento(action.payload, action.id);
       if (action.kind === 'criar_os') return criarOs(action.payload, action.id);
       if (action.kind === 'criar_cliente') return criarCliente(action.payload);

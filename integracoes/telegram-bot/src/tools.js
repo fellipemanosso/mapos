@@ -19,6 +19,7 @@ import {
 
 export const AGUARDANDO_CONFIRMACAO = 'aguardando confirmação do usuário';
 const STATUS_LANCAMENTO = ['pendente', 'vencido', 'pago'];
+export const STATUS_OS = ['Aberto', 'Aprovado', 'Em Andamento', 'Aguardando Peças', 'Finalizado'];
 const MAX_DIAS_AGENDA = 366;
 const MAX_AGENDA_EXIBIDA = 50;
 const MAX_ATENDIMENTOS_EXIBIDOS = 15;
@@ -111,6 +112,10 @@ export const toolDefinitions = [
       },
     },
   }, ['descricao', 'servicos']),
+  fn('atualizar_status', 'Propõe mudar o status de um atendimento (OS). Não cancela nem fatura. NÃO executa: pede confirmação ao usuário.', {
+    os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
+    status: { type: 'string', enum: STATUS_OS },
+  }, ['os_id', 'status']),
   fn('registrar_recebimento', 'Propõe registrar um pagamento recebido de um atendimento (OS). NÃO executa: pede confirmação ao usuário.', {
     os_id: { type: 'integer', description: 'id da OS retornado por listar_atendimentos' },
     valor: { type: 'number', description: 'Valor recebido em reais (ex.: 180 ou 180.50)' },
@@ -465,6 +470,31 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     );
   }
 
+  async function prepararStatus(args, ctx) {
+    const osId = parseId(args.os_id, 'os_id');
+    const pedido = typeof args.status === 'string' ? semAcento(args.status) : '';
+    const status = STATUS_OS.find((s) => semAcento(s) === pedido);
+    if (!status) throw new ValidationError(`Status inválido. Opções: ${STATUS_OS.join(', ')}. Cancelar e faturar não são feitos pelo bot.`);
+
+    const bruto = await mapos.getRecebimentos(osId);
+    if (!bruto) throw new ValidationError(`Não encontrei o atendimento #${osId}.`);
+    const r = lerRecebimentos(bruto);
+    const atual = r?.statusOs || String(bruto.status_os ?? '');
+    if (['Cancelado', 'Faturado'].includes(atual)) {
+      throw new ValidationError(`O atendimento #${osId} está ${atual.toLowerCase()} e o status não pode ser mudado pelo bot. Avise que deve ser feito pelo Map-OS.`);
+    }
+    if (atual === status) throw new ValidationError(`O atendimento #${osId} já está como ${status}. Avise a usuária; nada a fazer.`);
+
+    const linhas = [
+      'Confirma mudar o status deste atendimento?',
+      '',
+      `Cliente: ${r?.cliente || bruto.cliente || '—'}`,
+      `Atendimento: OS #${osId}`,
+      `Status: ${atual || '—'} → ${status}`,
+    ];
+    return criar(ctx, 'atualizar_status', { osId, status, anterior: atual, cliente: r?.cliente || bruto.cliente || '' }, linhas);
+  }
+
   async function prepararBaixa(args, ctx) {
     const lancamentoId = parseId(args.lancamento_id, 'lancamento_id');
     const forma = normalizarFormaPgto(args.forma_pgto);
@@ -525,6 +555,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     registrar_recebimento: prepararRecebimento,
     criar_os: prepararCriarOs,
     criar_cliente: prepararCriarCliente,
+    atualizar_status: prepararStatus,
     baixar_lancamento: prepararBaixa,
   };
 
