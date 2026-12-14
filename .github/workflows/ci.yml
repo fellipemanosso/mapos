@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - v5
+      - master
+      - customizacao/automacoes-producao
   pull_request:
 
 permissions:
