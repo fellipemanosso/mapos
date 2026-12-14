@@ -195,7 +195,14 @@ export function makeConfig(over = {}) {
   return { allowedUserIds: new Set([RAFAELA, OUTRA_ALLOWED]), timeZone: 'America/Sao_Paulo', tecnicoId: null, ...over };
 }
 
-export function setup({ llmSteps = [finalText('ok')], routes = {}, config = makeConfig(), now = fakeClock() } = {}) {
+/** Logger que guarda [nivel, mensagem, campos] para inspeção. */
+export function captureLogger() {
+  const linhas = [];
+  const add = (nivel) => (msg, campos) => linhas.push([nivel, msg, campos]);
+  return { linhas, info: add('info'), warn: add('warn'), error: add('error') };
+}
+
+export function setup({ llmSteps = [finalText('ok')], routes = {}, config = makeConfig(), now = fakeClock(), log } = {}) {
   const fetch = createFakeMapOsFetch(standardHandler(routes));
   const mapos = createMapOsClient({
     baseUrl: BASE,
@@ -207,7 +214,7 @@ export function setup({ llmSteps = [finalText('ok')], routes = {}, config = make
   });
   const telegram = fakeTelegram();
   const llm = scriptedLlm(llmSteps);
-  const bot = createBot({ config, telegram, llm, mapos, now });
+  const bot = createBot({ config, telegram, llm, mapos, now, log });
   return { bot, telegram, llm, mapos, fetch, now };
 }
 
