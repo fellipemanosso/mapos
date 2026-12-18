@@ -34,6 +34,45 @@ if (! function_exists('apiSemSenha')) {
     }
 }
 
+if (! function_exists('clienteApiDadosNovo')) {
+    /**
+     * Linha de `clientes` para `POST /api/v1/clientes`. Só o nome é
+     * obrigatório: documento, telefone e e-mail são NOT NULL no banco, então
+     * um campo não enviado vira texto vazio (como no formulário do painel), em
+     * vez de null, que derrubava o INSERT com erro 500.
+     *
+     * @param  array<string, mixed>  $entrada  campos do corpo, já filtrados
+     * @return array<string, mixed>
+     */
+    function clienteApiDadosNovo(array $entrada): array
+    {
+        $texto = static fn (string $campo): string => (string) ($entrada[$campo] ?? '');
+        $documento = $texto('documento');
+        $documentoLimpo = preg_replace('/[^\p{L}\p{N}\s]/', '', $documento);
+        $senha = $texto('senha') !== '' ? $texto('senha') : $documentoLimpo;
+
+        return [
+            'nomeCliente' => $texto('nomeCliente'),
+            'contato' => $texto('contato'),
+            'pessoa_fisica' => strlen($documentoLimpo) === 11,
+            'documento' => $documento,
+            'telefone' => $texto('telefone'),
+            'celular' => $texto('celular'),
+            'email' => $texto('email'),
+            'senha' => password_hash($senha, PASSWORD_DEFAULT),
+            'rua' => $texto('rua'),
+            'numero' => $texto('numero'),
+            'complemento' => $texto('complemento'),
+            'bairro' => $texto('bairro'),
+            'cidade' => $texto('cidade'),
+            'estado' => $texto('estado'),
+            'cep' => $texto('cep'),
+            'dataCadastro' => date('Y-m-d'),
+            'fornecedor' => ! empty($entrada['fornecedor']) ? 1 : 0,
+        ];
+    }
+}
+
 if (! function_exists('usuarioApiPlanoEdicao')) {
     /**
      * Decide o que `PUT /api/v1/usuarios/{id}` pode gravar.

@@ -89,29 +89,11 @@ class ClientesController extends REST_Controller
             ], REST_Controller::HTTP_BAD_REQUEST);
         }
 
-        $senhaCliente = $this->post('senha', true) ?: preg_replace('/[^\p{L}\p{N}\s]/', '', $this->post('documento', true));
-        $cpf_cnpj = preg_replace('/[^\p{L}\p{N}\s]/', '', $this->post('documento', true));
-        $pessoaFisica = strlen($cpf_cnpj) == 11 ? true : false;
-
-        $data = [
-            'nomeCliente' => $this->post('nomeCliente', true),
-            'contato' => $this->post('contato', true),
-            'pessoa_fisica' => $pessoaFisica,
-            'documento' => $this->post('documento', true),
-            'telefone' => $this->post('telefone', true),
-            'celular' => $this->post('celular', true),
-            'email' => $this->post('email', true),
-            'senha' => password_hash($senhaCliente, PASSWORD_DEFAULT),
-            'rua' => $this->post('rua', true),
-            'numero' => $this->post('numero', true),
-            'complemento' => $this->post('complemento', true),
-            'bairro' => $this->post('bairro', true),
-            'cidade' => $this->post('cidade', true),
-            'estado' => $this->post('estado', true),
-            'cep' => $this->post('cep', true),
-            'dataCadastro' => date('Y-m-d'),
-            'fornecedor' => $this->post('fornecedor', true) == true ? 1 : 0,
-        ];
+        $entrada = [];
+        foreach (['nomeCliente', 'contato', 'documento', 'telefone', 'celular', 'email', 'senha', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'estado', 'cep', 'fornecedor'] as $campo) {
+            $entrada[$campo] = $this->post($campo, true);
+        }
+        $data = clienteApiDadosNovo($entrada);
 
         if ($idCliente = $this->clientes_model->add('clientes', $data)) {
             $this->response([
