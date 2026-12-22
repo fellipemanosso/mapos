@@ -1,7 +1,7 @@
 import { addDays, diaSemana, diffDays, isoToBR, todayISO } from './dates.js';
 import { lerInsumos, motivosSemBaixa } from './insumos.js';
 import { ApiError } from './mapos.js';
-import { centsToApi, formatCents, toCents } from './money.js';
+import { centsToApi, formatCents, toCents, valoresNoTexto } from './money.js';
 import { formatarHistorico, lerPagamento, lerRecebimentos } from './recebimentos.js';
 import {
   FORMAS_PGTO,
@@ -490,6 +490,13 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
 
     // Mensagem repetida (ou reenviada porque o bot demorou) não pode virar duas OS com dois recebimentos.
     const avisos = avisoPreco ? [avisoPreco] : [];
+    // O modelo não pode calcular nem ajustar valores: o que não está no texto dela é destacado.
+    if (ctx.textoUsuario) {
+      const ditos = valoresNoTexto(ctx.textoUsuario);
+      for (const r of recebimentos) {
+        if (!ditos.has(r.valorCents)) avisos.push(`⚠️ Confira: o valor ${formatCents(r.valorCents)} não aparece no que você escreveu.`);
+      }
+    }
     if (!novo) {
       const dia = dataAtendimento || hoje();
       let mesmas = null;

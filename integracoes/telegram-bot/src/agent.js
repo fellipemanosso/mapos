@@ -67,7 +67,12 @@ export function createAgent({ llm, tools, memory, log = silentLogger, now = Date
       history.push({ role: 'user', content: text });
       const confirmations = [];
       const falhas = [];
-      const ctx = { chatId, userId };
+      // texto que ela escreveu na conversa (sem os avisos do sistema), para conferir valores extraídos
+      const textoUsuario = history
+        .filter((m) => m.role === 'user' && typeof m.content === 'string' && !m.content.startsWith('[Aviso do sistema]'))
+        .map((m) => m.content)
+        .join('\n');
+      const ctx = { chatId, userId, textoUsuario };
       const inicioTurno = now();
       log.info('mensagem recebida', { chatId, userId, caracteres: text.length });
 

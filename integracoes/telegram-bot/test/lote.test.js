@@ -94,6 +94,24 @@ test('recebeu mais que o preço do catálogo (um serviço): o valor recebido vir
   assert.equal(s.fetch.writes().find((c) => /\/servicos$/.test(c.path)).body.preco, '350.50');
 });
 
+test('valor de pagamento que não está no texto dela é destacado no resumo', async () => {
+  const s = setup({
+    llmSteps: [
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ id: 'c', type: 'function', function: { name: 'criar_os', arguments: JSON.stringify({ ...OS_A, recebimentos: [{ valor: 63.45, forma_pgto: 'Pix' }, { valor: 84.6, forma_pgto: 'Pix' }] }) } }],
+      },
+      finalText('ok'),
+    ],
+  });
+  await s.bot.handleUpdate(msgUpdate(RAFAELA, 'atendi o João, sinal R$63,45 e recebido R$148,05'));
+
+  const texto = s.telegram.sent[0].text;
+  assert.match(texto, /Confira: o valor R\$ 84,60 não aparece no que você escreveu/);
+  assert.doesNotMatch(texto, /Confira: o valor R\$ 63,45/);
+});
+
 test('texto longo cortado pelo Telegram em duas mensagens vira um pedido só', async () => {
   const telegram = fakeTelegram();
   const llm = scriptedLlm([finalText('entendi')]);
