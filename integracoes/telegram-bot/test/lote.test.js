@@ -54,6 +54,26 @@ test('um item do lote que falha não impede os outros e aparece no resultado', a
   assert.match(texto, /2\) ✅/);
 });
 
+test('registro que o sistema recusa aparece no resumo como "ficou de fora"', async () => {
+  const recusado = { ...OS_A, recebimentos: [{ valor: 999, forma_pgto: 'Pix' }] };
+  const s = setup({
+    llmSteps: [
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [OS_A, recusado].map((args, i) => ({ id: `c${i}`, type: 'function', function: { name: 'criar_os', arguments: JSON.stringify(args) } })),
+      },
+      finalText('ok'),
+    ],
+  });
+  await s.bot.handleUpdate(msgUpdate(RAFAELA, 'atendi o João e a Bia'));
+
+  assert.equal(s.telegram.sent.length, 1);
+  assert.match(s.telegram.sent[0].text, /Ficou de fora \(1\):\n- cliente #12: Os recebimentos somam R\$ 999,00/);
+  await s.bot.handleUpdate(cbUpdate(RAFAELA, botoes(s.telegram).ok));
+  assert.equal(s.fetch.writes().filter((c) => c.path === '/os').length, 1);
+});
+
 test('texto longo cortado pelo Telegram em duas mensagens vira um pedido só', async () => {
   const telegram = fakeTelegram();
   const llm = scriptedLlm([finalText('entendi')]);

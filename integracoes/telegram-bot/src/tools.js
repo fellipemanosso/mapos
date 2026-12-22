@@ -23,6 +23,7 @@ import {
 export const AGUARDANDO_CONFIRMACAO = 'aguardando confirmação do usuário';
 const STATUS_LANCAMENTO = ['pendente', 'vencido', 'pago'];
 export const STATUS_OS = ['Aberto', 'Aprovado', 'Em Andamento', 'Aguardando Peças', 'Finalizado'];
+const FERRAMENTAS_DE_LEITURA = new Set(['buscar_clientes', 'buscar_servicos', 'listar_lancamentos', 'listar_agenda', 'listar_atendimentos', 'ver_recebimentos']);
 const MAX_DIAS_AGENDA = 366;
 const MAX_AGENDA_EXIBIDA = 50;
 const MAX_ATENDIMENTOS_EXIBIDOS = 15;
@@ -827,7 +828,8 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     /**
      * Executa uma tool do modelo. Ferramentas de escrita NUNCA chamam escrita na API:
      * só validam, consultam e registram uma ação pendente.
-     * Retorna { content, confirmation? }; ValidationError vira conteúdo de erro para o modelo.
+     * Retorna { content, confirmation?, falha? }; ValidationError vira conteúdo de erro para o modelo
+     * e, numa ferramenta de escrita, também `falha` (o registro que não pôde ser montado).
      */
     async execute(name, args, ctx) {
       const handler = handlers[name];
@@ -835,7 +837,9 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
       try {
         return await handler(args ?? {}, ctx);
       } catch (e) {
-        if (e instanceof ValidationError) return { content: resultado({ erro: e.message }) };
+        if (e instanceof ValidationError) {
+          return { content: resultado({ erro: e.message }), ...(FERRAMENTAS_DE_LEITURA.has(name) ? {} : { falha: e.message }) };
+        }
         throw e;
       }
     },

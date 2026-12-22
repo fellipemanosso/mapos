@@ -193,8 +193,12 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
       return;
     }
     const cs = resultado.confirmations;
+    // O que o modelo tentou registrar e o sistema recusou vai junto, para nada sumir em silêncio.
+    const foraDoResumo = resultado.falhas.length
+      ? ['', `⚠️ Ficou de fora (${resultado.falhas.length}):`, ...resultado.falhas.map((f) => `- ${f.rotulo ? `${f.rotulo}: ` : ''}${f.erro}`)]
+      : [];
     if (cs.length === 1) {
-      await enviarEmPartes(chatId, cs[0].text.split('\n'), botoesDe(cs[0].actionId));
+      await enviarEmPartes(chatId, [...cs[0].text.split('\n'), ...foraDoResumo], botoesDe(cs[0].actionId));
       return;
     }
     // Vários registros no mesmo pedido: um resumo só, com um botão que confirma todos.
@@ -204,7 +208,7 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
     for (const [i, c] of cs.entries()) {
       linhas.push('', `${i + 1}) ${tituloItem(c.linhas[0])}`, ...c.linhas.slice(1).filter((l) => l !== ''));
     }
-    linhas.push('', 'Se faltou algum, me avise depois de confirmar.', `Válido por ${Math.round(pending.ttlMs / 60_000)} minutos.`);
+    linhas.push(...foraDoResumo, '', 'Se faltou algum, me avise depois de confirmar.', `Válido por ${Math.round(pending.ttlMs / 60_000)} minutos.`);
     await enviarEmPartes(chatId, linhas, botoesDe(loteId));
   }
 
