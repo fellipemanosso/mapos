@@ -445,10 +445,11 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
         nome: servico.nome || servico.descricao || `Serviço #${p.servicoId}`,
         quantidade: p.quantidade,
         precoCents,
+        doCatalogo: p.precoCents === null,
       });
     }
     if (horario && itens.length === 0) throw new ValidationError('Para reservar o horário na agenda o atendimento precisa de ao menos um serviço. Pergunte qual serviço.');
-    const totalCents = itens.reduce((t, i) => t + i.quantidade * i.precoCents, 0);
+    let totalCents = itens.reduce((t, i) => t + i.quantidade * i.precoCents, 0);
     const clienteNome = cliente.nomeCliente || `Cliente #${clienteId}`;
 
     // Menor: o cliente é a mãe/responsável; o menor é um dependente dela (já cadastrado ou novo).
@@ -474,6 +475,13 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
       };
     });
     const recebidoCents = recebimentos.reduce((t, r) => t + r.valorCents, 0);
+    // Um serviço só, com o preço do catálogo, e ela recebeu mais: vale o que foi recebido, com aviso no resumo.
+    let avisoPreco = null;
+    if (recebidoCents > totalCents && itens.length === 1 && itens[0].quantidade === 1 && itens[0].doCatalogo) {
+      avisoPreco = `⚠️ O valor recebido (${formatCents(recebidoCents)}) é maior que o preço do catálogo (${formatCents(totalCents)}): usei o valor recebido como preço.`;
+      itens[0].precoCents = recebidoCents;
+      totalCents = recebidoCents;
+    }
     if (recebimentos.length && recebidoCents > totalCents) {
       throw new ValidationError(
         `Os recebimentos somam ${formatCents(recebidoCents)}, mais que o total dos serviços (${formatCents(totalCents)}). Confirme os valores com a usuária.`,
@@ -481,7 +489,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     }
 
     // Mensagem repetida (ou reenviada porque o bot demorou) não pode virar duas OS com dois recebimentos.
-    const avisos = [];
+    const avisos = avisoPreco ? [avisoPreco] : [];
     if (!novo) {
       const dia = dataAtendimento || hoje();
       let mesmas = null;

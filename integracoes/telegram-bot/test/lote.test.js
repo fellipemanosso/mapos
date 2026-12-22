@@ -55,7 +55,7 @@ test('um item do lote que falha não impede os outros e aparece no resultado', a
 });
 
 test('registro que o sistema recusa aparece no resumo como "ficou de fora"', async () => {
-  const recusado = { ...OS_A, recebimentos: [{ valor: 999, forma_pgto: 'Pix' }] };
+  const recusado = { ...OS_A, servicos: [{ servico_id: 5 }, { servico_id: 6 }], recebimentos: [{ valor: 999, forma_pgto: 'Pix' }] };
   const s = setup({
     llmSteps: [
       {
@@ -72,6 +72,26 @@ test('registro que o sistema recusa aparece no resumo como "ficou de fora"', asy
   assert.match(s.telegram.sent[0].text, /Ficou de fora \(1\):\n- cliente #12: Os recebimentos somam R\$ 999,00/);
   await s.bot.handleUpdate(cbUpdate(RAFAELA, botoes(s.telegram).ok));
   assert.equal(s.fetch.writes().filter((c) => c.path === '/os').length, 1);
+});
+
+test('recebeu mais que o preço do catálogo (um serviço): o valor recebido vira o preço, com aviso', async () => {
+  const s = setup({
+    llmSteps: [
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ id: 'c', type: 'function', function: { name: 'criar_os', arguments: JSON.stringify({ ...OS_A, recebimentos: [{ valor: 100, forma_pgto: 'Pix' }, { valor: 250.5, forma_pgto: 'Pix' }] }) } }],
+      },
+      finalText('ok'),
+    ],
+  });
+  await s.bot.handleUpdate(msgUpdate(RAFAELA, 'atendi o João, recebi 100 e 250,50'));
+
+  const texto = s.telegram.sent[0].text;
+  assert.match(texto, /Total: R\$ 350,50/);
+  assert.match(texto, /valor recebido \(R\$ 350,50\) é maior que o preço do catálogo \(R\$ 300,00\)/);
+  await s.bot.handleUpdate(cbUpdate(RAFAELA, botoes(s.telegram).ok));
+  assert.equal(s.fetch.writes().find((c) => /\/servicos$/.test(c.path)).body.preco, '350.50');
 });
 
 test('texto longo cortado pelo Telegram em duas mensagens vira um pedido só', async () => {
