@@ -27,6 +27,8 @@ O bot usa um LLM (API compatível com OpenAI, com *tool calling*) para entender 
 
 A **agenda** guarda horários agendados (passados e futuros); as **OS** são os atendimentos registrados. Se nada for encontrado, o bot diz isso e sugere conferir a grafia do nome; ele não inventa atendimentos.
 
+Vários registros na mesma mensagem (uma lista de atendimentos, por exemplo) saem num único resumo numerado, com um só botão **✅ Confirmar** que grava todos em sequência; o resultado diz, item por item, o que entrou e o que falhou. Um texto que o Telegram cortou em mais de uma mensagem (acima de 4096 caracteres) é tratado como um pedido só. Pagamento sem forma informada entra como Pix, mostrado no resumo.
+
 Pagamentos de atendimentos (`registrar_recebimento`): formas aceitas Pix, Dinheiro, Cartão de Crédito e Cartão de Débito. O valor não pode passar do saldo da OS, a data não pode ser futura, e atendimentos que não aceitam recebimento (cancelados, legados/faturados) são recusados com aviso. A confirmação mostra cliente, OS, total, já recebido, valor, saldo após, forma e data, tudo vindo da API. Ao confirmar, o bot lê a OS de novo e só envia se os valores continuam os mesmos; o envio leva uma chave de idempotência derivada do id da ação (repetir não duplica o recebimento).
 
 Estorno (`estornar_recebimento`): só quando a usuária pede para desfazer ou corrigir um pagamento; o recebimento é escolhido pelo `id` do histórico de `ver_recebimentos`. A confirmação mostra cliente, OS, valor/forma/data do pagamento e o saldo após o estorno. Ao confirmar, o bot relê a OS e só envia `POST /os/{id}/recebimentos/{lancamentoId}/estorno` se nada mudou.

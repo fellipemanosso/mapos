@@ -800,7 +800,7 @@ export function createTools({ mapos, pending, now = Date.now, timeZone = 'Americ
     const actionId = pending.create({ chatId: ctx.chatId, userId: ctx.userId, kind, payload });
     const minutos = Math.round(pending.ttlMs / 60_000);
     const text = [...linhas, '', `Válido por ${minutos} minutos.`].join('\n');
-    return { content: AGUARDANDO_CONFIRMACAO, confirmation: { actionId, text } };
+    return { content: AGUARDANDO_CONFIRMACAO, confirmation: { actionId, text, linhas } };
   }
 
   const handlers = {

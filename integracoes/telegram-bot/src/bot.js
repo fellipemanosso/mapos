@@ -18,6 +18,25 @@ Eu busco os registros no Map-OS e peço sua confirmação antes de gravar qualqu
 
 const AVISO_SO_TEXTO = 'Só entendo texto e áudio. Não leio fotos nem comprovantes: digite os valores de pagamento, por favor.';
 const MAX_GRUPOS_AVISADOS = 50;
+// O Telegram corta textos acima de 4096 caracteres em várias mensagens: uma parte deste tamanho
+// espera a continuação, e as partes são tratadas como um pedido só.
+const PARTE_LONGA = 3000;
+const MAX_MENSAGEM = 3800;
+
+const botoesDe = (id) => ({
+  inline_keyboard: [
+    [
+      { text: '✅ Confirmar', callback_data: `ok:${id}` },
+      { text: '❌ Cancelar', callback_data: `no:${id}` },
+    ],
+  ],
+});
+
+/** "Confirma registrar este atendimento (OS)?" -> "Registrar este atendimento (OS)" */
+function tituloItem(pergunta) {
+  const t = pergunta.replace(/^Confirma /, '').replace(/\?$/, '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
 
 const AVISOS_CALLBACK = {
   not_found: 'Confirmação não encontrada.',
@@ -37,7 +56,7 @@ function mensagemDeErro(e) {
   return 'Tive um problema ao processar sua mensagem. Tente novamente em instantes.';
 }
 
-export function createBot({ config, telegram, llm, mapos, transcriber, log = silentLogger, now = Date.now, maxIterations = 6 }) {
+export function createBot({ config, telegram, llm, mapos, transcriber, log = silentLogger, now = Date.now, maxIterations = 6, joinWindowMs = 2000 }) {
   const timeZone = config.timeZone ?? 'America/Sao_Paulo';
   const pending = createPendingStore({
     now,
@@ -75,6 +94,44 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
     } catch (e) {
       log.warn(`${rotulo} falhou`, { erro: describeError(e) });
       return undefined;
+    }
+  }
+
+  /** Envia as linhas em uma ou mais mensagens (limite do Telegram); os botões vão na última. */
+  async function enviarEmPartes(chatId, linhas, replyMarkup) {
+    const blocos = [];
+    let atual = '';
+    for (const linha of linhas) {
+      if (atual && atual.length + linha.length + 1 > MAX_MENSAGEM) {
+        blocos.push(atual);
+        atual = linha;
+      } else {
+        atual = atual ? `${atual}\n${linha}` : linha;
+      }
+    }
+    blocos.push(atual);
+    for (const [i, bloco] of blocos.entries()) {
+      const ultimo = i === blocos.length - 1;
+      await safe('envio de mensagem', () => telegram.sendMessage(chatId, bloco, ultimo && replyMarkup ? { replyMarkup } : undefined));
+    }
+  }
+
+  /** Executa uma ação já confirmada e devolve o texto do resultado. Nunca rejeita. */
+  async function executar(action, chatId, userId) {
+    try {
+      const r = await actions.run(action);
+      const ok = r.text.startsWith('✅');
+      log.info('ação confirmada executada', {
+        chatId,
+        userId,
+        tipo: action.kind,
+        resultado: ok ? 'ok' : 'falha',
+        ...(ok ? {} : { motivo: r.text.slice(0, 200) }),
+      });
+      return r.text;
+    } catch (e) {
+      log.error('erro ao executar ação confirmada', { chatId, userId, tipo: action.kind, erro: describeError(e) });
+      return '⚠️ Erro inesperado ao executar. Confira no Map-OS antes de repetir.';
     }
   }
 
@@ -135,20 +192,20 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
       await safe('envio da resposta', () => telegram.sendMessage(chatId, resultado.text));
       return;
     }
-    for (const c of resultado.confirmations) {
-      await safe('envio da confirmação', () =>
-        telegram.sendMessage(chatId, c.text, {
-          replyMarkup: {
-            inline_keyboard: [
-              [
-                { text: '✅ Confirmar', callback_data: `ok:${c.actionId}` },
-                { text: '❌ Cancelar', callback_data: `no:${c.actionId}` },
-              ],
-            ],
-          },
-        }),
-      );
+    const cs = resultado.confirmations;
+    if (cs.length === 1) {
+      await enviarEmPartes(chatId, cs[0].text.split('\n'), botoesDe(cs[0].actionId));
+      return;
     }
+    // Vários registros no mesmo pedido: um resumo só, com um botão que confirma todos.
+    const loteId = pending.create({ chatId, userId, kind: 'lote', payload: { ids: cs.map((c) => c.actionId) } });
+    log.info('resumo em lote enviado', { chatId, userId, itens: cs.length });
+    const linhas = [`Entendi ${cs.length} registros. Confira e confirme tudo de uma vez:`];
+    for (const [i, c] of cs.entries()) {
+      linhas.push('', `${i + 1}) ${tituloItem(c.linhas[0])}`, ...c.linhas.slice(1).filter((l) => l !== ''));
+    }
+    linhas.push('', 'Se faltou algum, me avise depois de confirmar.', `Válido por ${Math.round(pending.ttlMs / 60_000)} minutos.`);
+    await enviarEmPartes(chatId, linhas, botoesDe(loteId));
   }
 
   async function handleCallback(cq) {
@@ -179,7 +236,10 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
       return;
     }
 
+    const ids = r.action.kind === 'lote' ? r.action.payload.ids : null;
+
     if (verbo === 'no') {
+      for (const filho of ids ?? []) pending.take(filho, { chatId, userId });
       log.info('ação cancelada', { chatId, userId, tipo: r.action.kind });
       await responder('Cancelado.');
       await fecharBotoes('❌ Cancelado.');
@@ -188,17 +248,35 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
     }
 
     await responder('Executando…');
-    let resultado;
-    try {
-      resultado = await actions.run(r.action);
-      log.info('ação confirmada executada', { chatId, userId, tipo: r.action.kind, resultado: resultado.text.startsWith('✅') ? 'ok' : 'falha' });
-    } catch (e) {
-      log.error('erro ao executar ação confirmada', { chatId, userId, tipo: r.action.kind, erro: describeError(e) });
-      resultado = { text: '⚠️ Erro inesperado ao executar. Confira no Map-OS antes de repetir.' };
+    let texto;
+    if (ids) {
+      const partesResultado = [];
+      for (const [i, filho] of ids.entries()) {
+        const f = pending.take(filho, { chatId, userId });
+        partesResultado.push(`${i + 1}) ${f.status === 'ok' ? await executar(f.action, chatId, userId) : `⚠️ ${AVISOS_CALLBACK[f.status]}`}`);
+      }
+      texto = partesResultado.join('\n\n');
+    } else {
+      texto = await executar(r.action, chatId, userId);
     }
     await fecharBotoes('Confirmado.');
-    await safe('envio do resultado', () => telegram.sendMessage(chatId, resultado.text));
-    memory.append(chatId, { role: 'user', content: `[Aviso do sistema] Resultado da ação confirmada: ${resultado.text}` });
+    await enviarEmPartes(chatId, texto.split('\n'));
+    memory.append(chatId, { role: 'user', content: `[Aviso do sistema] Resultado da ação confirmada: ${texto}` });
+  }
+
+  // Partes de um texto longo aguardando a continuação, por chat.
+  const partes = new Map();
+
+  const despachar = (chatId, userId, tarefa) =>
+    enqueue(chatId, () => tarefa().catch((e) => log.error('erro inesperado no update', { chatId, userId, erro: describeError(e) })));
+
+  function soltarPartes(chatId) {
+    const p = partes.get(chatId);
+    if (!p) return;
+    partes.delete(chatId);
+    clearTimeout(p.timer);
+    const msg = { ...p.msg, text: p.textos.join('\n') };
+    p.resolve(despachar(chatId, msg.from.id, () => handleMessage(msg)));
   }
 
   return {
@@ -216,11 +294,34 @@ export function createBot({ config, telegram, llm, mapos, transcriber, log = sil
         return Promise.resolve();
       }
 
+      if (msg) {
+        const texto = typeof msg.text === 'string' ? msg.text.trim() : '';
+        let p = partes.get(chatId);
+        const continua = Boolean(p) && texto !== '' && !texto.startsWith('/') && p.msg.from.id === from.id;
+        if (p && !continua) {
+          soltarPartes(chatId);
+          p = undefined;
+        }
+        if (continua || texto.length >= PARTE_LONGA) {
+          if (!p) {
+            p = { msg, textos: [] };
+            p.promise = new Promise((resolve) => {
+              p.resolve = resolve;
+            });
+            partes.set(chatId, p);
+          }
+          p.textos.push(texto);
+          clearTimeout(p.timer);
+          // Parte cheia: pode vir mais. Parte curta: é a última, processa já.
+          if (texto.length >= PARTE_LONGA) p.timer = setTimeout(() => soltarPartes(chatId), joinWindowMs);
+          else soltarPartes(chatId);
+          return p.promise;
+        }
+      }
+
       const tarefa = msg ? () => handleMessage(msg) : cq ? () => handleCallback(cq) : null;
       if (!tarefa) return Promise.resolve();
-      return enqueue(chatId, () =>
-        tarefa().catch((e) => log.error('erro inesperado no update', { chatId, userId: from.id, erro: describeError(e) })),
-      );
+      return despachar(chatId, from.id, tarefa);
     },
   };
 }
